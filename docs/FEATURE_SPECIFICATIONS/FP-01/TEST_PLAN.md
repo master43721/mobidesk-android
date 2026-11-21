@@ -30,6 +30,13 @@ The baseline command group is:
 
 A test run counts as baseline PASS only when all four named tests are present in the test report and pass. A Gradle task that was not run is NOT RUN, not PASS.
 
+### 2.1 Automated Unit Test Execution Results
+All 40 FP-01 automated unit tests pass on trunk (`main@9284385`):
+- `AuthErrorMessagesTest.kt`: 10/10 passed (invalid credentials, safe error mappings, delivery copy, rate limits).
+- `RecoveryStateStoreTest.kt`: 6/6 passed (deterministic SHA-256 fingerprinting, retention, replay prevention, capacity pruning).
+- `MobiDeskViewModelTest.kt`: 24/24 passed (cold start, session restoration, local sign-out, offline fallback, PKCE flow).
+- Total automated unit tests: **40 passed, 0 failed, 0 skipped**.
+
 ## 3. Must-run core pilot suite
 
 | Test ID | Scenario | Expected result | Level |

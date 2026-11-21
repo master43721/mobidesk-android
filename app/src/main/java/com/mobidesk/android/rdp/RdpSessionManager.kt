@@ -2,6 +2,8 @@ package com.mobidesk.android.rdp
 
 import android.content.Context
 import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.crashlytics.crashlytics
 import com.freerdp.freerdpcore.application.GlobalApp
 import com.freerdp.freerdpcore.application.SessionState
 import com.freerdp.freerdpcore.domain.BookmarkBase
@@ -274,6 +276,9 @@ class RdpSessionManager(
                 try {
                     session.connect(context.applicationContext)
                 } catch (e: Exception) {
+                    try {
+                        Firebase.crashlytics.recordException(e)
+                    } catch (_: Throwable) {}
                     sessionScope.launch {
                         sessionListener?.onError("FreeRDP connection error: ${e.message}", true)
                         disconnect()
@@ -284,6 +289,9 @@ class RdpSessionManager(
                 start()
             }
         } catch (e: Exception) {
+            try {
+                Firebase.crashlytics.recordException(e)
+            } catch (_: Throwable) {}
             sessionScope.launch {
                 sessionListener?.onError("Failed to initialize FreeRDP engine: ${e.message}", true)
                 disconnect()

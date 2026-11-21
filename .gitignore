@@ -15,6 +15,10 @@ executables-apks/
 *.jks
 *.p12
 *.keystore
+firebase-debug.log
+app/google-services.json
+google-services.json
+*firebase-adminsdk*.json
 !app/mobidesk-ci.keystore
 release.properties.local
 .env

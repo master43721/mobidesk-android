@@ -11,50 +11,57 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-private val MobiDeskInk = Color(0xFF101923)
-private val MobiDeskPanel = Color(0xFF17232F)
-private val MobiDeskElevated = Color(0xFF1D2B38)
-private val MobiDeskPaper = Color(0xFFF5F7F8)
-private val MobiDeskMuted = Color(0xFF9AA7B4)
-private val MobiDeskTeal = Color(0xFF20BFA9)
-private val MobiDeskTealDark = Color(0xFF168C7D)
-private val MobiDeskWarning = Color(0xFFE4AA4F)
-private val MobiDeskDanger = Color(0xFFDF7474)
+private val SlateBackground = Color(0xFF0B0F19)
+private val SurfaceCard = Color(0xFF131A2A)
+private val SurfaceElevated = Color(0xFF1A2234)
+private val BorderSlate = Color(0xFF243047)
+private val TextWhite = Color(0xFFF8FAFC)
+private val TextMuted = Color(0xFF94A3B8)
+private val EmeraldAccent = Color(0xFF10B981)
+private val EmeraldContainer = Color(0xFF064E3B)
+private val OnEmeraldContainer = Color(0xFFA7F3D0)
+private val ErrorRed = Color(0xFFEF4444)
+private val ErrorContainer = Color(0xFF381116)
+private val OnErrorContainer = Color(0xFFFCA5A5)
 
 private val DarkColors = darkColorScheme(
-    primary = MobiDeskTeal,
-    onPrimary = MobiDeskInk,
-    primaryContainer = Color(0xFF163C3A),
-    onPrimaryContainer = Color(0xFFB8FFF2),
-    secondary = Color(0xFF9AB8C8),
-    onSecondary = MobiDeskInk,
-    background = MobiDeskInk,
-    onBackground = MobiDeskPaper,
-    surface = MobiDeskPanel,
-    onSurface = MobiDeskPaper,
-    surfaceVariant = MobiDeskElevated,
-    onSurfaceVariant = MobiDeskMuted,
-    outline = Color(0xFF405261),
-    error = MobiDeskDanger,
-    onError = MobiDeskInk
+    primary = EmeraldAccent,
+    onPrimary = Color.White,
+    primaryContainer = EmeraldContainer,
+    onPrimaryContainer = OnEmeraldContainer,
+    secondary = Color(0xFF3B82F6),
+    onSecondary = Color.White,
+    background = SlateBackground,
+    onBackground = TextWhite,
+    surface = SurfaceCard,
+    onSurface = TextWhite,
+    surfaceVariant = SurfaceElevated,
+    onSurfaceVariant = TextMuted,
+    outline = BorderSlate,
+    error = ErrorRed,
+    onError = Color.White,
+    errorContainer = ErrorContainer,
+    onErrorContainer = OnErrorContainer
 )
 
-private val LightColors = lightColorScheme(
-    primary = MobiDeskTealDark,
+private val LightColors = darkColorScheme(
+    primary = EmeraldAccent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD1F5EF),
-    onPrimaryContainer = Color(0xFF0C3A34),
-    secondary = Color(0xFF48616D),
+    primaryContainer = EmeraldContainer,
+    onPrimaryContainer = OnEmeraldContainer,
+    secondary = Color(0xFF3B82F6),
     onSecondary = Color.White,
-    background = MobiDeskPaper,
-    onBackground = MobiDeskInk,
-    surface = Color.White,
-    onSurface = MobiDeskInk,
-    surfaceVariant = Color(0xFFE9EEF1),
-    onSurfaceVariant = Color(0xFF52616B),
-    outline = Color(0xFF9AA8B0),
-    error = Color(0xFFAE3038),
-    onError = Color.White
+    background = SlateBackground,
+    onBackground = TextWhite,
+    surface = SurfaceCard,
+    onSurface = TextWhite,
+    surfaceVariant = SurfaceElevated,
+    onSurfaceVariant = TextMuted,
+    outline = BorderSlate,
+    error = ErrorRed,
+    onError = Color.White,
+    errorContainer = ErrorContainer,
+    onErrorContainer = OnErrorContainer
 )
 
 @Composable

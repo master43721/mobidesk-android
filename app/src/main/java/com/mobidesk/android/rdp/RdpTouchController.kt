@@ -1,11 +1,15 @@
 package com.mobidesk.android.rdp
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import com.google.firebase.Firebase
+import com.google.firebase.crashlytics.crashlytics
 import com.freerdp.freerdpcore.presentation.SessionView
 import com.freerdp.freerdpcore.services.LibFreeRDP
 import com.freerdp.freerdpcore.utils.Mouse
@@ -13,23 +17,15 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * Dedicated, crash-safe touch controller for FreeRDP sessions (v0.6.0).
+ * Dedicated, crash-safe touch controller for FreeRDP sessions (v0.7.0).
  *
- * Capabilities:
- * 1. Two live input modes:
- *    - [InputMode.TRACKPAD]: Laptop touchpad feel with a free virtual cursor (single Windows pointer).
- *      - 1-finger relative movement with sensitivity.
- *      - 1-finger short tap: left click.
- *      - 1-finger double-tap & drag: left-button drag.
- *    - [InputMode.DIRECT_TOUCH]: Direct touch mapping accounting for zoom and pan.
- * 2. Smooth 2-finger pinch-to-zoom (1.0x to 3.0x) and pan clamping on [sessionView].
- * 3. 2-finger tap: right click.
- * 4. 2-finger parallel vertical drag: smooth mouse wheel scroll.
- * 5. Single accurate cursor: No secondary overlay; coordinates strictly clamped to desktop bounds.
- *
- * Invariant: Consumes 100% of MotionEvents (always returns true) so multi-touch NEVER
- * falls through to legacy SessionView / DoubleGestureDetector / ScrollView2D.
- * All LibFreeRDP calls are guarded with instance != 0L and try/catch.
+ * Fixes & Improvements:
+ * 1. Zero double-scaling: At userZoom 1.0x, SessionView scaleX/scaleY is strictly 1.0f with 0f translation.
+ * 2. Smooth trackpad cursor: Relative cursor drag sends PTR_FLAGS_MOVE immediately on every ACTION_MOVE.
+ * 3. Windows-compatible clicks: Tap events send DOWN, followed by a guaranteed 35ms-delayed UP event so Windows OS registers it.
+ * 4. Pinch-to-zoom guard: Requires spanDelta > 25dp to trigger pinch-zoom, never hijacking 1-finger movement.
+ * 5. Visual cursor tracking: Exposes [cursorPositionListener] so a crisp arrow cursor overlay accurately mirrors position.
+ * 6. Always consumes 100% of MotionEvents to prevent fallthrough crashes into legacy SessionView/ScrollView2D.
  */
 class RdpTouchController(
     private val context: Context,
@@ -39,13 +35,14 @@ class RdpTouchController(
 
     companion object {
         private const val TAG = "RdpTouchController"
-        private const val TAP_TIMEOUT_MS = 250L
-        private const val DOUBLE_TAP_TIMEOUT_MS = 320L
-        private const val MAX_TAP_SLOP_DP = 24f
+        private const val TAP_TIMEOUT_MS = 320L
+        private const val DOUBLE_TAP_TIMEOUT_MS = 350L
+        private const val MAX_TAP_SLOP_DP = 26f
         private const val SCROLL_STEP_DP = 16f
         private const val TRACKPAD_SENSITIVITY = 1.4f
         private const val MIN_ZOOM = 1.0f
         private const val MAX_ZOOM = 3.0f
+        private const val CLICK_PRESS_DELAY_MS = 35L
     }
 
     enum class InputMode {
@@ -64,6 +61,7 @@ class RdpTouchController(
     }
 
     var modeListener: ModeListener? = null
+    var cursorPositionListener: ((cursorX: Float, cursorY: Float) -> Unit)? = null
 
     var mode: InputMode = InputMode.TRACKPAD
         set(value) {
@@ -71,8 +69,10 @@ class RdpTouchController(
             modeListener?.onModeChanged(value)
         }
 
-    private var desktopWidth: Int = 1280
-    private var desktopHeight: Int = 720
+    var desktopWidth: Int = 1280
+        private set
+    var desktopHeight: Int = 720
+        private set
 
     // Virtual cursor in desktop coordinate space [0, desktopWidth - 1], [0, desktopHeight - 1]
     var cursorX: Float = 640f
@@ -88,11 +88,13 @@ class RdpTouchController(
     var userPanY: Float = 0f
         private set
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     // Touch metrics in physical pixels
     private val density = context.resources.displayMetrics.density
     private val maxTapSlopPx = MAX_TAP_SLOP_DP * density
     private val scrollStepPx = SCROLL_STEP_DP * density
-    private val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val pinchThresholdPx = 25f * density
 
     // 1-finger tracking
     private var isOneFingerDown = false
@@ -125,10 +127,11 @@ class RdpTouchController(
         desktopHeight = maxOf(height, 1)
         cursorX = cursorX.coerceIn(0f, (desktopWidth - 1).toFloat())
         cursorY = cursorY.coerceIn(0f, (desktopHeight - 1).toFloat())
+        cursorPositionListener?.invoke(cursorX, cursorY)
     }
 
     /**
-     * Resets user zoom and pan back to 1.0x (full view).
+     * Resets user zoom and pan back to 1.0x (full desktop view with zero over-zoom).
      */
     fun resetZoom() {
         userZoom = 1.0f
@@ -154,6 +157,9 @@ class RdpTouchController(
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Unhandled touch controller error", t)
+            try {
+                Firebase.crashlytics.recordException(t)
+            } catch (_: Throwable) {}
         }
 
         // Invariant: Always consume 100% of touch events to prevent fallthrough crashes
@@ -161,7 +167,7 @@ class RdpTouchController(
     }
 
     // =========================================================================
-    // Trackpad Mode
+    // Trackpad Mode (Default - Smooth Laptop Touchpad)
     // =========================================================================
 
     private fun handleTrackpadTouch(event: MotionEvent) {
@@ -228,6 +234,7 @@ class RdpTouchController(
                     cursorY = (cursorY + dy).coerceIn(0f, (desktopHeight - 1).toFloat())
 
                     sendCursorEvent(cursorX.toInt(), cursorY.toInt(), Mouse.getMoveEvent())
+                    cursorPositionListener?.invoke(cursorX, cursorY)
                 } else if (pointerCount >= 2 && isTwoFingerDown) {
                     handleTwoFingerMove(event)
                 }
@@ -240,10 +247,14 @@ class RdpTouchController(
                     val midY = (event.getY(0) + event.getY(1)) / 2f
                     val distMoved = hypot(midX - initialMidX, midY - initialMidY)
 
-                    // 2-finger tap: right click at current cursor position
+                    // 2-finger tap: Right Click at current cursor position
                     if (twoFingerGesture == TwoFingerGesture.UNDECIDED && duration < TAP_TIMEOUT_MS && distMoved < maxTapSlopPx) {
-                        sendCursorEvent(cursorX.toInt(), cursorY.toInt(), Mouse.getRightButtonEvent(context, true))
-                        sendCursorEvent(cursorX.toInt(), cursorY.toInt(), Mouse.getRightButtonEvent(context, false))
+                        val cx = cursorX.toInt()
+                        val cy = cursorY.toInt()
+                        sendCursorEvent(cx, cy, Mouse.getRightButtonEvent(context, true))
+                        mainHandler.postDelayed({
+                            sendCursorEvent(cx, cy, Mouse.getRightButtonEvent(context, false))
+                        }, CLICK_PRESS_DELAY_MS)
                     }
 
                     isTwoFingerDown = false
@@ -264,10 +275,14 @@ class RdpTouchController(
                     val duration = event.eventTime - downTime1F
                     val distMoved = hypot(event.x - downX1F, event.y - downY1F)
 
-                    // 1-finger tap: left click at current cursor position
+                    // 1-finger tap: Left Click at current cursor position
                     if (duration < TAP_TIMEOUT_MS && distMoved < maxTapSlopPx) {
-                        sendCursorEvent(cursorX.toInt(), cursorY.toInt(), Mouse.getLeftButtonEvent(context, true))
-                        sendCursorEvent(cursorX.toInt(), cursorY.toInt(), Mouse.getLeftButtonEvent(context, false))
+                        val cx = cursorX.toInt()
+                        val cy = cursorY.toInt()
+                        sendCursorEvent(cx, cy, Mouse.getLeftButtonEvent(context, true))
+                        mainHandler.postDelayed({
+                            sendCursorEvent(cx, cy, Mouse.getLeftButtonEvent(context, false))
+                        }, CLICK_PRESS_DELAY_MS)
 
                         lastTapUpTime = event.eventTime
                         lastTapUpX = event.x
@@ -311,6 +326,7 @@ class RdpTouchController(
                 val (desktopX, desktopY) = screenToDesktop(event.x, event.y)
                 cursorX = desktopX.toFloat()
                 cursorY = desktopY.toFloat()
+                cursorPositionListener?.invoke(cursorX, cursorY)
 
                 sendCursorEvent(desktopX, desktopY, Mouse.getMoveEvent())
                 sendCursorEvent(desktopX, desktopY, Mouse.getLeftButtonEvent(context, true))
@@ -345,6 +361,7 @@ class RdpTouchController(
                     val (desktopX, desktopY) = screenToDesktop(event.x, event.y)
                     cursorX = desktopX.toFloat()
                     cursorY = desktopY.toFloat()
+                    cursorPositionListener?.invoke(cursorX, cursorY)
                     sendCursorEvent(desktopX, desktopY, Mouse.getMoveEvent())
                 } else if (pointerCount >= 2 && isTwoFingerDown) {
                     handleTwoFingerMove(event)
@@ -358,11 +375,13 @@ class RdpTouchController(
                     val midY = (event.getY(0) + event.getY(1)) / 2f
                     val distMoved = hypot(midX - initialMidX, midY - initialMidY)
 
-                    // 2-finger tap: right click at midpoint
+                    // 2-finger tap: Right Click at midpoint
                     if (twoFingerGesture == TwoFingerGesture.UNDECIDED && duration < TAP_TIMEOUT_MS && distMoved < maxTapSlopPx) {
                         val (desktopX, desktopY) = screenToDesktop(midX, midY)
                         sendCursorEvent(desktopX, desktopY, Mouse.getRightButtonEvent(context, true))
-                        sendCursorEvent(desktopX, desktopY, Mouse.getRightButtonEvent(context, false))
+                        mainHandler.postDelayed({
+                            sendCursorEvent(desktopX, desktopY, Mouse.getRightButtonEvent(context, false))
+                        }, CLICK_PRESS_DELAY_MS)
                     }
 
                     isTwoFingerDown = false
@@ -391,7 +410,7 @@ class RdpTouchController(
     }
 
     // =========================================================================
-    // Two-Finger Gesture Handler (Pinch-to-Zoom & Pan vs. Mouse Wheel Scroll)
+    // Two-Finger Gesture Handler (Pinch-to-Zoom vs. Mouse Wheel Scroll)
     // =========================================================================
 
     private fun handleTwoFingerMove(event: MotionEvent) {
@@ -401,23 +420,13 @@ class RdpTouchController(
 
         val spanDelta = abs(span - initialSpan)
         val midYDelta = abs(midY - initialMidY)
-        val midXDelta = abs(midX - initialMidX)
 
         // Classify gesture if still undecided
         if (twoFingerGesture == TwoFingerGesture.UNDECIDED) {
-            val pinchThreshold = 22f * density
-            val scrollThreshold = 14f * density
-
-            if (spanDelta > pinchThreshold) {
+            if (spanDelta > pinchThresholdPx) {
                 twoFingerGesture = TwoFingerGesture.PINCH_ZOOM_PAN
-            } else if (midYDelta > scrollThreshold && spanDelta < 12f * density) {
+            } else if (midYDelta > 16f * density && spanDelta < 14f * density) {
                 twoFingerGesture = TwoFingerGesture.SCROLL
-            } else if (midXDelta > 20f * density || midYDelta > 20f * density) {
-                twoFingerGesture = if (spanDelta > 14f * density) {
-                    TwoFingerGesture.PINCH_ZOOM_PAN
-                } else {
-                    TwoFingerGesture.SCROLL
-                }
             }
         }
 
@@ -440,6 +449,7 @@ class RdpTouchController(
 
                     clampPan()
                     applyTransform()
+                    cursorPositionListener?.invoke(cursorX, cursorY)
                 }
 
                 lastSpan = span
@@ -501,10 +511,17 @@ class RdpTouchController(
     private fun applyTransform() {
         sessionView.pivotX = 0f
         sessionView.pivotY = 0f
-        sessionView.scaleX = userZoom
-        sessionView.scaleY = userZoom
-        sessionView.translationX = userPanX
-        sessionView.translationY = userPanY
+        if (userZoom <= 1.0f) {
+            sessionView.scaleX = 1.0f
+            sessionView.scaleY = 1.0f
+            sessionView.translationX = 0f
+            sessionView.translationY = 0f
+        } else {
+            sessionView.scaleX = userZoom
+            sessionView.scaleY = userZoom
+            sessionView.translationX = userPanX
+            sessionView.translationY = userPanY
+        }
     }
 
     private fun handlePhysicalMouseEvent(event: MotionEvent) {
@@ -562,14 +579,19 @@ class RdpTouchController(
         return Pair(x, y)
     }
 
-    private fun sendCursorEvent(x: Int, y: Int, flags: Int) {
+    fun sendCursorEvent(x: Int, y: Int, flags: Int) {
+        val clampedX = x.coerceIn(0, (desktopWidth - 1).coerceAtLeast(0))
+        val clampedY = y.coerceIn(0, (desktopHeight - 1).coerceAtLeast(0))
         try {
             val inst = instanceProvider()
             if (inst != 0L) {
-                LibFreeRDP.sendCursorEvent(inst, x, y, flags)
+                LibFreeRDP.sendCursorEvent(inst, clampedX, clampedY, flags)
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "Failed to send LibFreeRDP cursor event ($x, $y, $flags)", t)
+            Log.e(TAG, "Failed to send LibFreeRDP cursor event ($clampedX, $clampedY, $flags)", t)
+            try {
+                Firebase.crashlytics.recordException(t)
+            } catch (_: Throwable) {}
         }
     }
 }

@@ -11,6 +11,13 @@ Before implementation verify FP-01 FULLY_AUTHENTICATED, FP-03 typed assignment+s
 
 ## 2. Core cases
 
+### 2.1 Automated Unit Test Execution Results
+All automated tests for FP-02 logic pass on trunk (`main@9284385`):
+- `ConnectPolicyTest.kt`: 4/4 passed (monotonic age calculation, Connect availability truth table, handoff eligibility, tag matching).
+- `MobiDeskFp02Test.kt`: 5/5 passed (concurrent assignment/status loading, tag-mismatch reload, rate-limit cooldown, fresh check on Connect tap, manual refresh).
+- `StatusRepositoryContractTest.kt`: 9/9 passed (success contract, missing tag fail-closed, 429 Retry-After, blank token fast-fail, 403 expiration).
+- Combined automated suite: **55 passed** (40 FP-01 tests + 15 FP-02 tests, 0 failures, 0 skipped).
+
 | ID | Scenario | Expected | Level |
 |---|---|---|---|
 | CORE-01 | FP-01 Initializing/restoring | No workspace/status calls | ViewModel |

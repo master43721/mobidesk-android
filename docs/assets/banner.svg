@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 270" width="100%" height="100%">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b0f19"/>
+      <stop offset="50%" stop-color="#090d16"/>
+      <stop offset="100%" stop-color="#060911"/>
+    </linearGradient>
+
+    <!-- Border Gradient -->
+    <linearGradient id="borderGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#334155" stop-opacity="0.8"/>
+      <stop offset="50%" stop-color="#1e293b" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.2"/>
+    </linearGradient>
+
+    <!-- Warm Amber Glow (Top-Right / Brand Accent) -->
+    <radialGradient id="ambientGlow" cx="10%" cy="20%" r="50%">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle Dot Grid Pattern -->
+    <pattern id="dotGrid" x="0" y="0" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#334155" fill-opacity="0.25"/>
+    </pattern>
+
+    <!-- Logo Gradient -->
+    <linearGradient id="logoGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+
+    <!-- Pill Border Gradient -->
+    <linearGradient id="pillBorder" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#334155" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#1e293b" stop-opacity="0.3"/>
+    </linearGradient>
+  </defs>
+
+  <style>
+    .brand-title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-weight: 800; font-size: 32px; fill: #ffffff; letter-spacing: -0.5px; }
+    .brand-subtitle { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-weight: 700; font-size: 10.5px; fill: #f59e0b; letter-spacing: 2px; }
+    .badge-text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-weight: 700; font-size: 11px; fill: #cbd5e1; letter-spacing: 1px; }
+    .hook-text { font-family: 'Georgia', 'Cambria', serif; font-style: italic; font-weight: 700; font-size: 18.5px; fill: #f59e0b; }
+    .body-text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-weight: 400; font-size: 13.5px; fill: #94a3b8; }
+    .pill-label { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-weight: 600; font-size: 11.5px; fill: #cbd5e1; }
+  </style>
+
+  <!-- Card Background -->
+  <rect x="2" y="2" width="876" height="266" rx="18" fill="url(#bgGradient)" stroke="url(#borderGradient)" stroke-width="1.5"/>
+
+  <!-- Ambient Glow -->
+  <rect x="2" y="2" width="876" height="266" rx="18" fill="url(#ambientGlow)"/>
+
+  <!-- Dot Grid Pattern Overlay -->
+  <rect x="2" y="2" width="876" height="266" rx="18" fill="url(#dotGrid)"/>
+
+  <!-- ==================== HEADER SECTION ==================== -->
+  <g transform="translate(36, 26)">
+    <!-- MobiDesk Geometric Logo Mark -->
+    <g transform="translate(0, 4)">
+      <!-- Amber Base Circle -->
+      <circle cx="16" cy="22" r="15" fill="url(#logoGradient)"/>
+      <!-- Mobile / Desktop Screen Glyph -->
+      <rect x="18" y="4" width="20" height="34" rx="4.5" fill="#ffffff"/>
+      <rect x="22" y="8" width="12" height="22" rx="2" fill="#0f172a"/>
+      <!-- Home Indicator / Dock Dot -->
+      <circle cx="28" cy="34" r="1.5" fill="#0f172a"/>
+    </g>
+
+    <!-- Brand Typography -->
+    <text x="52" y="24" class="brand-title">MobiDesk</text>
+    <text x="53" y="39" class="brand-subtitle">ZERO-TRUST ANDROID CLOUD PC CLIENT</text>
+  </g>
+
+  <!-- Status Pill Badge (Top-Right) -->
+  <g transform="translate(636, 32)">
+    <rect x="0" y="0" width="208" height="32" rx="16" fill="#0f172a" fill-opacity="0.8" stroke="#1e293b" stroke-width="1.2"/>
+    <!-- Glowing Green Status Dot -->
+    <circle cx="16" cy="16" r="4.5" fill="#10b981"/>
+    <circle cx="16" cy="16" r="7" fill="#10b981" fill-opacity="0.2"/>
+    <text x="28" y="20" class="badge-text">AIR-GAPPED NLA &amp; RDP</text>
+  </g>
+
+  <!-- ==================== BODY SECTION ==================== -->
+  <g transform="translate(36, 96)">
+    <!-- Italic Hook -->
+    <text x="0" y="16" class="hook-text">Need your campus Windows workstation anywhere—without the attack surface?</text>
+
+    <!-- Descriptive Paragraph -->
+    <text x="0" y="42" class="body-text">
+      <tspan x="0" dy="0">MobiDesk delivers a native Jetpack Compose student workspace and official FreeRDP NLA engine</tspan>
+      <tspan x="0" dy="21">connecting directly to college Windows Cloud PCs. Enforces zero-trust broker grants, memory-zeroed</tspan>
+      <tspan x="0" dy="21">credentials, strict SHA-256 certificate pinning, and RLS single-assignment binding—preventing token leaks,</tspan>
+      <tspan x="0" dy="21">rogue network listeners, and unverified staging deployments.</tspan>
+    </text>
+  </g>
+
+  <!-- ==================== FOOTER PILL TAGS ==================== -->
+  <g transform="translate(36, 212)">
+    <!-- Pill 1: FreeRDP Engine -->
+    <g transform="translate(0, 0)">
+      <rect x="0" y="0" width="186" height="30" rx="15" fill="#0f172a" fill-opacity="0.75" stroke="url(#pillBorder)" stroke-width="1"/>
+      <circle cx="14" cy="15" r="3.5" fill="#f59e0b"/>
+      <text x="25" y="19" class="pill-label">Official FreeRDP Engine</text>
+    </g>
+
+    <!-- Pill 2: Zero-Trust Broker -->
+    <g transform="translate(196, 0)">
+      <rect x="0" y="0" width="194" height="30" rx="15" fill="#0f172a" fill-opacity="0.75" stroke="url(#pillBorder)" stroke-width="1"/>
+      <circle cx="14" cy="15" r="3.5" fill="#f59e0b"/>
+      <text x="25" y="19" class="pill-label">Single-Use Broker Grant</text>
+    </g>
+
+    <!-- Pill 3: Memory Zeroization -->
+    <g transform="translate(400, 0)">
+      <rect x="0" y="0" width="202" height="30" rx="15" fill="#0f172a" fill-opacity="0.75" stroke="url(#pillBorder)" stroke-width="1"/>
+      <circle cx="14" cy="15" r="3.5" fill="#f59e0b"/>
+      <text x="25" y="19" class="pill-label">Ephemeral Memory Zeroize</text>
+    </g>
+
+    <!-- Pill 4: Live-Drill Gate -->
+    <g transform="translate(612, 0)">
+      <rect x="0" y="0" width="196" height="30" rx="15" fill="#0f172a" fill-opacity="0.75" stroke="url(#pillBorder)" stroke-width="1"/>
+      <circle cx="14" cy="15" r="3.5" fill="#10b981"/>
+      <text x="25" y="19" class="pill-label">Owner Live-Drill Gate</text>
+    </g>
+  </g>
+</svg>

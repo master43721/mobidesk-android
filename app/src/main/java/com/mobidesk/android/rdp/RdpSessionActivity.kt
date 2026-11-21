@@ -44,7 +44,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Dedicated Native RDP Session Activity (FP-11 / v0.6.0).
+ * Dedicated Native RDP Session Activity (FP-11 / v0.7.0).
  *
  * UX & Architecture Improvements:
  * 1. True Edge-to-Edge full screen with display cutout short edges (no black sidebars).
@@ -67,8 +67,10 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
     private var isDismissingLoader = false
     private var graphicsUpdateCount = 0
 
-    // Touch Controller
+    // Touch Controller & Cursor Overlay
     private lateinit var touchController: RdpTouchController
+    private var cursorArrowView: CursorArrowView? = null
+    private lateinit var sessionRootView: ViewGroup
 
     // Draggable Top Control Pill & PC Keys UI
     private var topControlContainer: LinearLayout? = null
@@ -95,6 +97,7 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
         setContentView(R.layout.session)
 
         val rootView = findViewById<ViewGroup>(R.id.session_root_view)
+        sessionRootView = rootView
         rootView.fitsSystemWindows = false
         ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, _ -> WindowInsetsCompat.CONSUMED }
 
@@ -127,10 +130,35 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
         // 1. Setup crash-safe touch controller with pinch-zoom & pan
         setupTouchController()
 
-        // 2. Setup draggable, collapsible top control pill & PC Extra Keys Bar
+        // 2. Setup crisp white PC arrow cursor overlay
+        val cursor = CursorArrowView(this).apply {
+            layoutParams = RelativeLayout.LayoutParams(
+                RelativeLayout.LayoutParams.WRAP_CONTENT,
+                RelativeLayout.LayoutParams.WRAP_CONTENT
+            )
+            isClickable = false
+            isFocusable = false
+        }
+        cursorArrowView = cursor
+        rootView.addView(cursor)
+
+        // Recalculate fit-scale whenever scrollView dimensions change (or first layout pass)
+        scrollView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val newW = right - left
+            val newH = bottom - top
+            val oldW = oldRight - oldLeft
+            val oldH = oldBottom - oldTop
+            if (newW > 0 && newH > 0 && (newW != oldW || newH != oldH)) {
+                desktopBitmap?.let { bmp ->
+                    updateFitScale(bmp.width, bmp.height)
+                }
+            }
+        }
+
+        // 3. Setup draggable, collapsible top control pill & PC Extra Keys Bar
         setupTopControlPill(rootView)
 
-        // 3. Inject Cyberpunk Loading Screen Overlay
+        // 4. Inject Cyberpunk Loading Screen Overlay
         val overlay = createCyberpunkLoadingOverlay()
         loadingOverlay = overlay
         rootView.addView(overlay)
@@ -156,7 +184,7 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
         val screenH = min(realW, realH)
         val targetHeight = 720
         val calculatedWidth = (((targetHeight.toFloat() * screenW / screenH).toInt()) / 4) * 4
-        val targetWidth = calculatedWidth.coerceIn(1280, 1920)
+        val targetWidth = calculatedWidth.coerceIn(1280, 1600)
 
         // Launch session with calculated edge-to-edge native landscape resolution
         sessionManager.startSession(
@@ -191,14 +219,73 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
             instanceProvider = { sessionManager.getSessionState()?.instance ?: 0L }
         )
         sessionView.setOnTouchListener(touchController)
+        scrollView.setOnTouchListener(touchController)
+
+        touchController.cursorPositionListener = { cx, cy ->
+            runOnUiThread {
+                updateCursorOverlay(cx, cy)
+            }
+        }
 
         touchController.modeListener = object : RdpTouchController.ModeListener {
             override fun onModeChanged(mode: RdpTouchController.InputMode) {
                 runOnUiThread {
                     updateModeButton(mode)
+                    updateCursorOverlay(touchController.cursorX, touchController.cursorY)
                 }
             }
         }
+    }
+
+    private fun updateFitScale(desktopW: Int, desktopH: Int) {
+        if (desktopW <= 0 || desktopH <= 0) return
+        val vpW = scrollView.width.takeIf { it > 0 } ?: run {
+            val (rw, rh) = getRealScreenDimensions()
+            max(rw, rh)
+        }
+        val vpH = scrollView.height.takeIf { it > 0 } ?: run {
+            val (rw, rh) = getRealScreenDimensions()
+            min(rw, rh)
+        }
+        // Invariant: Use min(...) so the Windows taskbar and desktop 100% fit inside the viewport without cropping
+        val scale = min(vpW.toFloat() / desktopW, vpH.toFloat() / desktopH)
+        if (scale > 0f) {
+            sessionView.zoom = scale
+        }
+        sessionView.scaleX = 1.0f
+        sessionView.scaleY = 1.0f
+        sessionView.translationX = 0f
+        sessionView.translationY = 0f
+        scrollView.scrollTo(0, 0)
+        updateCursorOverlay(touchController.cursorX, touchController.cursorY)
+    }
+
+    private fun updateCursorOverlay(cursorX: Float, cursorY: Float) {
+        val arrow = cursorArrowView ?: return
+        if (touchController.mode != RdpTouchController.InputMode.TRACKPAD) {
+            arrow.visibility = View.GONE
+            return
+        }
+        arrow.visibility = View.VISIBLE
+
+        val fitZoom = sessionView.zoom
+        val userZoom = touchController.userZoom
+        val userPanX = touchController.userPanX
+        val userPanY = touchController.userPanY
+
+        val sessionLoc = IntArray(2)
+        val rootLoc = IntArray(2)
+        sessionView.getLocationInWindow(sessionLoc)
+        sessionRootView.getLocationInWindow(rootLoc)
+
+        val vx = cursorX * fitZoom
+        val vy = cursorY * fitZoom
+
+        val screenX = (sessionLoc[0] - rootLoc[0]) + userPanX + (vx * userZoom)
+        val screenY = (sessionLoc[1] - rootLoc[1]) + userPanY + (vy * userZoom)
+
+        arrow.translationX = screenX
+        arrow.translationY = screenY
     }
 
     // =========================================================================
@@ -312,6 +399,7 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
             textColor = Color.parseColor("#00E5FF")
         ) {
             touchController.resetZoom()
+            updateCursorOverlay(touchController.cursorX, touchController.cursorY)
         }
         resetZoomButton = resetZoomBtn
         pill.addView(resetZoomBtn)
@@ -710,15 +798,12 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
             inputManager?.attachSession(session.instance, bitmap)
             inputManager?.setScreenSize(width, height)
 
-            // Scale to fill landscape device display with zero black sidebars
-            val (realW, realH) = getRealScreenDimensions()
-            val screenW = max(realW, realH)
-            val screenH = min(realW, realH)
-            val fitZoom = max(screenW.toFloat() / width, screenH.toFloat() / height)
-            if (fitZoom > 0f) {
-                sessionView.zoom = fitZoom
-            }
+            // Scale cleanly so 100% of Windows desktop and taskbar fits inside viewport
+            updateFitScale(width, height)
             touchController.setDesktopSize(width, height)
+            runOnUiThread {
+                updateCursorOverlay(touchController.cursorX, touchController.cursorY)
+            }
         }
     }
 
@@ -827,11 +912,56 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
     override fun onDestroy() {
         super.onDestroy()
         loadingOverlay = null
+        cursorArrowView = null
         if (::sessionManager.isInitialized) {
             sessionManager.close()
         }
         desktopBitmap?.recycle()
         desktopBitmap = null
         RdpSessionCarrier.clear()
+    }
+}
+
+/**
+ * Pixel-perfect classic PC arrow cursor.
+ * Tip (hotspot) is located at (0, 0).
+ */
+private class CursorArrowView(context: Context) : View(context) {
+    private val path = android.graphics.Path()
+    private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = android.graphics.Paint.Style.FILL
+    }
+    private val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 1.6f * resources.displayMetrics.density
+        strokeJoin = android.graphics.Paint.Join.ROUND
+        strokeCap = android.graphics.Paint.Cap.ROUND
+    }
+
+    init {
+        val d = resources.displayMetrics.density
+        // Tip hotspot at (0, 0)
+        path.moveTo(0f, 0f)
+        path.lineTo(0f, 17f * d)
+        path.lineTo(4.5f * d, 13f * d)
+        path.lineTo(8.5f * d, 21f * d)
+        path.lineTo(11.5f * d, 19.5f * d)
+        path.lineTo(7.5f * d, 12f * d)
+        path.lineTo(13.5f * d, 12f * d)
+        path.close()
+        elevation = 40f
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        canvas.drawPath(path, fillPaint)
+        canvas.drawPath(path, strokePaint)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val d = resources.displayMetrics.density
+        setMeasuredDimension((16f * d).toInt(), (24f * d).toInt())
     }
 }

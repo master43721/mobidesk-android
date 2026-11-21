@@ -92,6 +92,20 @@ jobs:
         run: |
           timeout 30s python3 scripts/verify_rdp_pipeline.py || python3 scripts/verify_rdp_pipeline.py
 
+      - name: Restore google-services.json from Secret
+        env:
+          GS_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        shell: bash
+        run: |
+          if [ -n "$GS_JSON_B64" ]; then
+            echo "$GS_JSON_B64" | base64 -d > app/google-services.json
+            echo "Successfully restored app/google-services.json from secret."
+          elif [ -f "app/google-services.json" ]; then
+            echo "app/google-services.json found in repository."
+          else
+            echo "WARNING: app/google-services.json not found."
+          fi
+
       - name: Run JVM unit tests and assemble candidate APKs
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -131,7 +145,7 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --v4-signing-enabled false \
-            --out MobiDesk-v0.6.0-Stable.apk \
+            --out MobiDesk-v0.7.0-Stable.apk \
             MobiDesk-aligned.apk
 
           echo "=== Step 4: Sign androidTest APK with same Release Keystore ==="
@@ -156,27 +170,37 @@ jobs:
           rm -f release.p12
 
           echo "=== Step 5: Verify 16KB Page Alignment ==="
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v -P 16 4 MobiDesk-v0.6.0-Stable.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v -P 16 4 MobiDesk-v0.7.0-Stable.apk
 
           echo "=== Step 6: Verify APK Signature (V1+V2+V3) ==="
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs --min-sdk-version 21 MobiDesk-v0.6.0-Stable.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs --min-sdk-version 21 MobiDesk-v0.7.0-Stable.apk
 
           echo "=== Step 7: Archive and Manifest Validation ==="
-          unzip -tq MobiDesk-v0.6.0-Stable.apk
-          python3 scripts/inspect_manifest.py MobiDesk-v0.6.0-Stable.apk
-          sha256sum MobiDesk-v0.6.0-Stable.apk
-          stat --printf='Candidate APK size: %s bytes\n' MobiDesk-v0.6.0-Stable.apk
+          unzip -tq MobiDesk-v0.7.0-Stable.apk
+          python3 scripts/inspect_manifest.py MobiDesk-v0.7.0-Stable.apk
+          sha256sum MobiDesk-v0.7.0-Stable.apk
+          stat --printf='Candidate APK size: %s bytes\n' MobiDesk-v0.7.0-Stable.apk
 
           # Overwrite raw release APK with the 16KB-aligned and signed artifact
-          cp MobiDesk-v0.6.0-Stable.apk app/build/outputs/apk/release/app-release.apk
+          cp MobiDesk-v0.7.0-Stable.apk app/build/outputs/apk/release/app-release.apk
+
+      - name: Distribute Signed APK to Firebase App Distribution
+        if: github.ref == 'refs/heads/main'
+        uses: wzieba/Firebase-Distribution-Github-Action@v1
+        with:
+          appId: ${{ secrets.FIREBASE_APP_ID }}
+          serviceCredentialsFileContent: ${{ secrets.FIREBASE_CREDENTIAL_FILE_CONTENT }}
+          groups: college-testers
+          file: MobiDesk-v0.7.0-Stable.apk
+          releaseNotes: "MobiDesk CI build (${{ github.sha }}) - 16KB aligned, V1/V2/V3 signed release APK"
 
       - name: Stage candidate APK artifacts
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/candidate-apks
-          cp MobiDesk-v0.6.0-Stable.apk build/candidate-apks/app-release.apk
-          cp MobiDesk-v0.6.0-Stable.apk build/candidate-apks/app-debug.apk
+          cp MobiDesk-v0.7.0-Stable.apk build/candidate-apks/app-release.apk
+          cp MobiDesk-v0.7.0-Stable.apk build/candidate-apks/app-debug.apk
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk build/candidate-apks/app-debug-androidTest.apk
           ls -la build/candidate-apks/
 
@@ -193,8 +217,8 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: latest-apk
-          name: "MobiDesk v0.6.0 (Latest Build)"
-          files: MobiDesk-v0.6.0-Stable.apk
+          name: "MobiDesk v0.7.0 (Latest Build)"
+          files: MobiDesk-v0.7.0-Stable.apk
           overwrite_files: true
 
       - name: Upload JVM test reports

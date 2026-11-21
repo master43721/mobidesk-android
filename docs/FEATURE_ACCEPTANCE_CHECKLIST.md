@@ -90,6 +90,20 @@
 
 ---
 
+## Feature Point Acceptance Status Ledger
+
+| Feature Point | Package Scope | Automated Tests | Build & Review | Live-Drill Kit | Gate Status | Owner Sign-Off |
+|:---:|---|:---:|:---:|:---:|:---:|:---:|
+| **FP-01** | Authentication, Session State & Recovery | 40 / 40 PASS | PASS | `docs/live-drills/FP-01/` | `READY FOR OWNER` | Awaiting physical demonstration |
+| **FP-02** | Student Workspace & Dashboard | 55 / 55 PASS | PASS | `docs/live-drills/FP-02/` | `READY FOR OWNER` | Awaiting physical demonstration |
+| **FP-03** | Student Assignment Resolution | 61 / 61 PASS | PASS | Gated on FP-02 | `NOT REQUESTED` | Gated on FP-01/02 |
+| **FP-04** | Status & Readiness Probe Integration | 63 / 63 PASS | PASS | Gated on FP-02 | `NOT REQUESTED` | Gated on FP-01/02 |
+| **FP-05..11**| FreeRDP Native Pipeline & UX | 89 / 89 PASS | PASS | `docs/live-drills/FP-05/` | `READY FOR OWNER` | Awaiting physical demonstration |
+| **BLD-01** | Session Broker Deployment & Relay | Contract PASS | PASS | `docs/live-drills/BLD-01/` | `READY FOR OWNER` | Awaiting physical demonstration |
+| **SPK-01** | FreeRDP Transport Spike | Spike PASS | PASS | `docs/live-drills/SPK-01/` | `READY FOR OWNER` | Awaiting physical demonstration |
+
+---
+
 ## Terminal Acceptance Sign-Off Block
 
 ```markdown

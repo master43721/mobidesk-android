@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,8 +35,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,42 +46,37 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private data class OnboardingPage(
-    val badge: String,
     val title: String,
-    val subtitle: String,
     val description: String,
-    val tags: List<String>,
     val icon: ImageVector
 )
 
 private val pages = listOf(
     OnboardingPage(
-        badge = "// [ SYSTEM INIT: CLOUD WORKSPACE ]",
-        title = "Welcome to MobiDesk",
-        subtitle = "Cloud Workspace Infrastructure",
-        description = "Your persistent, high-performance Windows VM workspace in the cloud. Access curriculum software, developer environments, and files seamlessly from any Android device.",
-        tags = listOf("HYPERVISOR V2", "TLS 1.3 ENCRYPTED", "ZERO SETUP"),
+        title = "Cloud Windows Workspace",
+        description = "Access your full Windows desktop, curriculum tools, and coursework files anytime from your Android device.",
         icon = Icons.Outlined.CloudDone
     ),
     OnboardingPage(
-        badge = "// [ INPUT PIPELINE: ABSOLUTE COORDS ]",
-        title = "Zero-Latency Input",
-        subtitle = "Direct Touch & Hardware Accel",
-        description = "Engineered for natural touch interaction. Native direct touch translates every tap and drag with 1:1 absolute cursor accuracy, backed by 16:9 PC hardware rendering.",
-        tags = listOf("16:9 NATIVE HD", "DIRECT TOUCH", "60 FPS ENGINE"),
+        title = "Precision Trackpad & Gestures",
+        description = "Navigate effortlessly with smooth laptop-style touchpad controls, 2-finger zoom, and wheel scrolling.",
         icon = Icons.Outlined.TouchApp
+    ),
+    OnboardingPage(
+        title = "Enterprise-Grade Security",
+        description = "Encrypted TLS 1.3 remote streaming protected by institutional authentication and zero-trust policies.",
+        icon = Icons.Outlined.Shield
     )
 )
 
 /**
- * Applet-Style Onboarding Cards with cyberpunk/terminal aesthetic.
- * Swipeable via horizontal drag or button controls, with instant dismiss to login.
+ * Modern, clean Material 3 SaaS-style Onboarding Card (v0.7.0).
+ * Features swipeable gestures, smooth dot indicators, and crisp typography.
  */
 @Composable
 fun OnboardingCards(
@@ -100,11 +96,11 @@ fun OnboardingCards(
                         totalDrag += dragAmount
                     },
                     onDragEnd = {
-                        if (totalDrag < -60f && currentPage < pages.size - 1) {
+                        if (totalDrag < -50f && currentPage < pages.size - 1) {
                             currentPage++
-                        } else if (totalDrag > 60f && currentPage > 0) {
+                        } else if (totalDrag > 50f && currentPage > 0) {
                             currentPage--
-                        } else if (totalDrag < -100f && currentPage == pages.size - 1) {
+                        } else if (totalDrag < -80f && currentPage == pages.size - 1) {
                             onDismiss()
                         }
                     }
@@ -112,9 +108,9 @@ fun OnboardingCards(
             },
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF090D16)
+            containerColor = Color(0xFF131A2A)
         ),
-        border = BorderStroke(1.dp, Color(0xFF00E5FF).copy(alpha = 0.35f))
+        border = BorderStroke(1.dp, Color(0xFF243047))
     ) {
         Column(
             modifier = Modifier
@@ -123,20 +119,26 @@ fun OnboardingCards(
         ) {
             val page = pages[currentPage]
 
-            // Top Header row with badge and dismiss close button
+            // Top Header: Feature Tag + Close Dismiss button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = page.badge,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF00FFCC),
-                    letterSpacing = 0.1.sp
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF064E3B))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "FEATURE ${currentPage + 1} OF ${pages.size}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFA7F3D0),
+                        letterSpacing = 0.5.sp
+                    )
+                }
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.size(28.dp)
@@ -144,13 +146,13 @@ fun OnboardingCards(
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "Dismiss",
-                        tint = Color(0xFF80A0C0),
+                        tint = Color(0xFF94A3B8),
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
 
             AnimatedContent(
                 targetState = page,
@@ -161,76 +163,43 @@ fun OnboardingCards(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF00E5FF).copy(alpha = 0.12f)),
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF10B981).copy(alpha = 0.15f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = targetPage.icon,
                                 contentDescription = null,
-                                tint = Color(0xFF00E5FF),
+                                tint = Color(0xFF10B981),
                                 modifier = Modifier.size(24.dp)
                             )
                         }
                         Spacer(Modifier.width(14.dp))
-                        Column {
-                            Text(
-                                text = targetPage.title,
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFE2E8F0)
-                                )
+                        Text(
+                            text = targetPage.title,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFF8FAFC)
                             )
-                            Text(
-                                text = targetPage.subtitle,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                color = Color(0xFF00E5FF)
-                            )
-                        }
+                        )
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
 
                     Text(
                         text = targetPage.description,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             color = Color(0xFF94A3B8),
-                            lineHeight = 20.sp
+                            lineHeight = 21.sp
                         )
                     )
-
-                    Spacer(Modifier.height(14.dp))
-
-                    // Cyber telemetry tags
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        targetPage.tags.forEach { tag ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF1E293B))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = tag,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF38BDF8)
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
             Spacer(Modifier.height(20.dp))
 
-            // Navigation Controls and Indicators
+            // Navigation Controls and Dot Indicators
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -241,10 +210,10 @@ fun OnboardingCards(
                     pages.indices.forEach { index ->
                         Box(
                             modifier = Modifier
-                                .size(if (index == currentPage) 20.dp else 8.dp, 8.dp)
+                                .size(if (index == currentPage) 20.dp else 7.dp, 7.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (index == currentPage) Color(0xFF00E5FF)
+                                    if (index == currentPage) Color(0xFF10B981)
                                     else Color(0xFF334155)
                                 )
                         )
@@ -253,35 +222,43 @@ fun OnboardingCards(
 
                 // Action Buttons
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (currentPage > 0) {
-                        TextButton(
-                            onClick = { currentPage-- }
-                        ) {
-                            Text("< Back", color = Color(0xFF94A3B8))
-                        }
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            text = "Skip",
+                            color = Color(0xFF94A3B8),
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
 
                     if (currentPage < pages.size - 1) {
                         Button(
                             onClick = { currentPage++ },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF00E5FF),
-                                contentColor = Color(0xFF0A0E17)
+                                containerColor = Color(0xFF10B981),
+                                contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Next >", fontWeight = FontWeight.Bold)
+                            Text(
+                                "Next",
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     } else {
                         Button(
                             onClick = onDismiss,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF00FFCC),
-                                contentColor = Color(0xFF0A0E17)
+                                containerColor = Color(0xFF10B981),
+                                contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Got It →", fontWeight = FontWeight.Bold)
+                            Text(
+                                "Get Started",
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                 }

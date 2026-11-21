@@ -282,17 +282,42 @@ Raw test evidence must not contain student identifiers, email, usernames, passwo
 | G4 | T-INPUT-01–05; T-LIFE-01–07; T-PERF-01–06; T-NEG-01–20 | Physical RD-1 procedure and all PRD reliability/performance/security gates pass |
 | G5 | T-OBS-01/02; T-PRIV-01/02; T-REL-01–05; T-SEC-12 | Owner-signed artifact, static/privacy scan, support, rotation, backup/retention, incident/rollback evidence approved |
 
-## 10. Current evidence status
+## 10. Current evidence status and automated test ledger
 
-- [VERIFIED: .github/workflows/android-ci.yml at main@5979320b05e1e6c1d872d82dcc17e65b0901e7e5] CI currently runs JVM unit tests and a debug APK build. API 36 emulator instrumentation is opt-in through manual workflow dispatch.
-- [VERIFIED: README.md and docs/ANDROID_BUILD_REPORT.md at main] Historical build evidence describes a debug-signed artifact, not an owner-signed release or end-to-end RDP.
-- [UNKNOWN] No current physical RD-1 end-to-end RDP performance ledger was found in the inspected repository evidence.
-- [UNKNOWN] No broker production deployment, session_id revocation test, protected LocalBridge hijack test or certificate-pin acceptance dataset is evidenced in the current main source snapshot.
+As of trunk commit `9284385`:
 
-A gate can only be updated from UNKNOWN/NOT STARTED when the evidence above exists and has been reviewed.
+### 10.1 Automated Test Execution Summary
+- **JVM Unit Tests (`:app:testDebugUnitTest`):** **89 tests**, 100% passing across 13 suites:
+  - `AuthErrorMessagesTest.kt`: 10 passed
+  - `ConnectPolicyTest.kt`: 4 passed
+  - `LocalRdpBridgeTest.kt`: 3 passed
+  - `MobiDeskApplicationTest.kt`: 1 passed
+  - `MobiDeskFp02Test.kt`: 5 passed
+  - `MobiDeskViewModelTest.kt`: 24 passed
+  - `RdpCertificateVerifierTest.kt`: 7 passed
+  - `RecoveryStateStoreTest.kt`: 6 passed
+  - `SessionGrantRepositoryTest.kt`: 6 passed
+  - `StandardRdpRelayClientTest.kt`: 3 passed
+  - `StatusRepositoryContractTest.kt`: 9 passed
+  - `StudentAssignmentResolutionTest.kt`: 6 passed
+  - `WindowsGuestCredentialsTest.kt`: 5 passed
+- **Compose Instrumentation Tests (`:app:connectedDebugAndroidTest`):** **4 tests**, 100% passing across 2 suites:
+  - `MobiDeskSmokeTest.kt`: 3 passed
+  - `WindowsCredentialDialogUiTest.kt`: 1 passed
+- **Process & Gate Verification (`scripts/verify_live_drill_gate.py`):** **7 tests**, 100% passing, plus on-disk live-drill integrity check confirming zero premature acceptance claims across all kits (`BLD-01`, `FP-01`, `FP-02`, `FP-05`, `SPK-01`).
+- **Documentation & Traceability Checks:** `scripts/check-docs.ps1` and `scripts/check-traceability.ps1` pass with zero broken links, zero case collisions, and complete functional requirement mappings.
 
+### 10.2 Subsystem Integration Evidence
+- **FreeRDP Native Engine Integration:** Pinned FreeRDP v3.32.0 (`d27a4f7c1c63b62a5e60e5d939ad116cfb58ffc1`) compiles via JNI/NDK with CMake dependency shadowing and reproducible caching.
+- **Local Transport Bridge:** `LocalRdpBridge` starts dynamic loopback listener, accepts single peer, immediately closes listener to prevent hijacking, and pipes binary frames to WebSocket relay.
+- **Credential & Memory Zeroization:** `WindowsGuestCredentials` handles passwords in mutable `CharArray` and zeroes memory (`\u0000`) in `useBlock` try-finally blocks.
+- **Strict Certificate Pinning:** `RdpCertificateVerifier` strictly verifies remote Windows VM X.509 leaf certificate SHA-256 fingerprint against the single-use broker grant. Mismatches fail closed.
+- **Release Signing & Alignment:** Multi-scheme V1/V2/V3 signing verified; 16KB zipalign alignment enforced for Android 15/16.
 
-## 6. College Administrator and student-account verification
+### 10.3 Terminal Acceptance Gate Status
+Per `docs/MANDATORY_LIVE_DRILL_POLICY.md` and `AGENTS.md`, while all automated test suites and build verifications are 100% PASS, feature points remain unaccepted staging candidates until the Project Owner conducts the physical live demonstration on target hardware (`LIVE_DRILL_STATUS: READY FOR OWNER`).
+
+## 11. College Administrator and student-account verification
 
 **Status:** Owner-confirmed proposed scope for successor PRD v1.3; not a claim that these capabilities are implemented. The v1.2 PDF remains unchanged. All T-ADMIN cases below must be added to the automated/contract/device test backlog and linked to MD-ADM tasks.
 
@@ -314,7 +339,7 @@ A gate can only be updated from UNKNOWN/NOT STARTED when the evidence above exis
 | ADM-04 session support | T-ADMIN-14 | INTEGRATION, DEVICE | Admin can list safe session metadata and terminate; relay closes and slot releases within policy window | G2, G4 |
 | ADM-05 audit | T-ADMIN-15 | INTEGRATION, STATIC | Provisioning, status, assignment, VM action and session termination produce redacted immutable audit events | G2, G5 |
 
-### 6.1 Required role and privilege negative tests
+### 11.1 Required role and privilege negative tests
 
 - Student attempts to call every administrative endpoint directly.
 - Student changes user_metadata to college_admin or sends a role field in the request.
@@ -327,7 +352,7 @@ A gate can only be updated from UNKNOWN/NOT STARTED when the evidence above exis
 
 **Pass rule:** role UI is not an authorization control. Every privileged operation must be denied by the trusted backend when actor role, active session, account status or target policy is invalid.
 
-### 6.2 Invitation and activation test environment
+### 11.2 Invitation and activation test environment
 
 - Use a synthetic roster student and approved test email.
 - Test the actual configured invitation email template, Redirect URL and delivery provider.

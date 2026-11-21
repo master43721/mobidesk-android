@@ -278,21 +278,51 @@ private fun DashboardScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandMark(size = 42.dp)
+        // Clean Top Bar with Brand, User ID, and Quick Actions
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BrandMark(size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.student_workspace), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF8FAFC)
+                    )
+                )
+                Text(
+                    text = state.email ?: assigned.profile.name,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = Color(0xFF94A3B8)
+                    ),
+                    maxLines = 1
+                )
             }
             IconButton(
                 onClick = onSettings,
                 modifier = Modifier.semantics { contentDescription = "Settings" }
             ) {
-                Icon(Icons.Outlined.Settings, contentDescription = null)
+                Icon(
+                    Icons.Outlined.Settings,
+                    contentDescription = null,
+                    tint = Color(0xFF94A3B8)
+                )
+            }
+            IconButton(
+                onClick = onSignOut,
+                modifier = Modifier.semantics { contentDescription = "Sign out" }
+            ) {
+                Icon(
+                    Icons.Outlined.PowerSettingsNew,
+                    contentDescription = null,
+                    tint = Color(0xFFEF4444)
+                )
             }
         }
 
@@ -302,14 +332,17 @@ private fun DashboardScreen(
         Column {
             Text(
                 stringResource(R.string.welcome_student, assigned.profile.name),
-                style = MaterialTheme.typography.headlineMedium
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFF8FAFC)
+                )
             )
             if (assigned.profile.college.isNotBlank()) {
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     assigned.profile.college,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFF94A3B8)
                 )
             }
         }
@@ -326,10 +359,6 @@ private fun DashboardScreen(
         )
 
         DockPlaceholderCard()
-
-        TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.sign_out))
-        }
 
         if (state.signOutFailed) {
             Button(
@@ -358,42 +387,85 @@ private fun CloudPcCard(
     onRefresh: () -> Unit,
     onConnect: () -> Unit
 ) {
+    val isOnline = sample?.lifecycle == VmLifecycle.RUNNING && sample?.rdpTransport == RdpTransport.RDP_NEGOTIATION_OK
+    val isPending = sample?.lifecycle == VmLifecycle.STARTING || sample?.rdpTransport == RdpTransport.TCP_REACHABLE
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF131A2A)),
+        border = BorderStroke(1.dp, Color(0xFF243047))
     ) {
         Column(
             Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Surface(
                     Modifier.size(46.dp),
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = Color(0xFF064E3B)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.Outlined.Computer,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = Color(0xFF10B981)
                         )
                     }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(displayLabel, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = displayLabel,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFF8FAFC)
+                        )
+                    )
                     Text(
                         stringResource(R.string.assignment_verified),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8)
                     )
+                }
+
+                // Status pill
+                val (pillBg, pillBorder, pillText, pillLabel) = when {
+                    isOnline -> Quadruple(Color(0xFF064E3B), Color(0xFF059669), Color(0xFF34D399), "Online")
+                    isPending -> Quadruple(Color(0xFF451A03), Color(0xFFD97706), Color(0xFFFBBF24), "Starting...")
+                    else -> Quadruple(Color(0xFF381116), Color(0xFFEF4444).copy(alpha = 0.5f), Color(0xFFFCA5A5), "Offline")
+                }
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = pillBg,
+                    border = BorderStroke(1.dp, pillBorder)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(pillText)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = pillLabel,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = pillText
+                        )
+                    }
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+            HorizontalDivider(color = Color(0xFF243047))
 
             val (lifecycleLabel, lifecycleDesc) = getLifecycleCopy(sample?.lifecycle)
             StatusRow(
@@ -408,7 +480,7 @@ private fun CloudPcCard(
                 }
             )
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            HorizontalDivider(color = Color(0xFF243047).copy(alpha = 0.5f))
 
             val (transportLabel, transportDesc) = getTransportCopy(sample?.rdpTransport)
             StatusRow(
@@ -431,12 +503,13 @@ private fun CloudPcCard(
             Text(
                 text = ageDisplay,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color(0xFF94A3B8),
                 modifier = Modifier.semantics {
                     liveRegion = LiveRegionMode.Polite
                 }
             )
 
+            // Prominent Full-Width Connect Button
             Button(
                 onClick = onConnect,
                 enabled = isConnectEnabled && !isCheckingStatus && !isConnectingSession,
@@ -446,12 +519,21 @@ private fun CloudPcCard(
                     .semantics {
                         contentDescription = if (isConnectEnabled) "Connect to Cloud PC" else "Connect unavailable"
                     },
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF10B981),
+                    contentColor = Color.White,
+                    disabledContainerColor = Color(0xFF1E293B),
+                    disabledContentColor = Color(0xFF64748B)
+                )
             ) {
                 if (isCheckingStatus || isConnectingSession) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                 } else {
-                    Text(stringResource(R.string.connect), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.connect),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
                 }
             }
 
@@ -460,20 +542,25 @@ private fun CloudPcCard(
                 enabled = !isCheckingStatus,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(46.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = Color(0xFF1A2234),
+                    contentColor = Color(0xFF94A3B8)
                 )
             ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = null)
+                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.refresh_status))
+                Text(
+                    stringResource(R.string.refresh_status),
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         }
     }
 }
+
+private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 @Composable
 private fun StatusRow(
@@ -707,51 +794,79 @@ private fun SignInScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 24.dp),
+            .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
-            BrandLockup()
+            // Clean Centered Logo & Title
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                BrandMark(size = 56.dp)
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF8FAFC)
+                    )
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.app_tagline),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = Color(0xFF94A3B8)
+                    )
+                )
+            }
 
             if (showOnboarding) {
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(24.dp))
                 OnboardingCards(
                     onDismiss = { showOnboarding = false }
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 TextButton(
                     onClick = { showOnboarding = false },
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
                     Text(
                         "Skip to Sign In →",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF10B981)
                     )
                 }
             } else {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 TextButton(
                     onClick = { showOnboarding = true },
                     modifier = Modifier.align(Alignment.End)
                 ) {
                     Text(
-                        "// [ VIEW WORKSPACE INTRO ]",
+                        "Show workspace intro",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF00B0FF)
+                        color = Color(0xFF94A3B8)
                     )
                 }
             }
 
-            Spacer(Modifier.height(32.dp))
-            Text("Your Windows workspace,\nwherever you study.", style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(24.dp))
             Text(
-                "Sign in with the school account assigned to your Cloud PC.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "Sign in to your Cloud PC",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFF8FAFC)
+                )
             )
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Use your institutional student email to access your Windows VM.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF94A3B8)
+            )
+
+            Spacer(Modifier.height(24.dp))
             OutlinedTextField(
                 value = email,
                 onValueChange = onEmailChange,
@@ -762,6 +877,7 @@ private fun SignInScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 shape = RoundedCornerShape(14.dp)
             )
+
             Spacer(Modifier.height(14.dp))
             OutlinedTextField(
                 value = password,
@@ -776,68 +892,106 @@ private fun SignInScreen(
                     IconButton(onClick = { passwordVisible = !passwordVisible }) {
                         Icon(
                             if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                            tint = Color(0xFF94A3B8)
                         )
                     }
                 },
                 shape = RoundedCornerShape(14.dp)
             )
+
+            // Prominent Inline Red Error Banner
             if (state.errorMessage != null) {
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF381116),
+                    border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ErrorOutline,
-                        contentDescription = "Error",
-                        tint = Color(0xFFE53935),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = state.errorMessage,
-                        color = Color(0xFFE53935),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Bold
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ErrorOutline,
+                            contentDescription = "Error",
+                            tint = Color(0xFFEF4444),
+                            modifier = Modifier.size(20.dp)
                         )
-                    )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = state.errorMessage,
+                            color = Color(0xFFFCA5A5),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                lineHeight = 20.sp
+                            )
+                        )
+                    }
                 }
             }
+
             if (!state.serviceConfigured) {
                 Spacer(Modifier.height(12.dp))
                 InlineNotice("This build is missing its Supabase client configuration. Sign-in is disabled.", isError = false)
             }
+
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = onSignIn,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
                 enabled = state.serviceConfigured && !state.isBusy && email.isNotBlank() && password.isNotBlank(),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF10B981),
+                    contentColor = Color.White,
+                    disabledContainerColor = Color(0xFF1E293B),
+                    disabledContentColor = Color(0xFF64748B)
+                )
             ) {
-                if (state.isBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else {
-                    Text("Sign in", style = MaterialTheme.typography.titleMedium)
+                if (state.isBusy) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                    Text(
+                        "Sign In",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
                     Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Outlined.ChevronRight, contentDescription = null)
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
-            TextButton(onClick = onForgotPassword, modifier = Modifier.align(Alignment.End)) {
-                Text("Forgot password?")
+
+            TextButton(
+                onClick = onForgotPassword,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text(
+                    "Forgot password?",
+                    color = Color(0xFF94A3B8),
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
-            Spacer(Modifier.height(18.dp))
+
+            Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                Icon(
+                    Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = Color(0xFF94A3B8),
+                    modifier = Modifier.size(16.dp)
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Accounts are provisioned by your institution; self-registration is not available.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8)
                 )
             }
-            Spacer(Modifier.height(18.dp))
+
+            Spacer(Modifier.height(16.dp))
             ServiceNotice(
                 icon = Icons.Outlined.Shield,
                 title = "Protected by your school account",
@@ -1024,8 +1178,18 @@ private fun BrandLockup() {
         BrandMark(size = 46.dp)
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(
+                stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFF8FAFC)
+                )
+            )
+            Text(
+                stringResource(R.string.app_tagline),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -1066,16 +1230,16 @@ private fun ServiceNotice(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF131A2A)),
+        border = BorderStroke(1.dp, Color(0xFF243047))
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+            Icon(icon, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(21.dp))
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(color = Color(0xFFF8FAFC)))
                 Spacer(Modifier.height(4.dp))
-                Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(body, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF94A3B8))
             }
         }
     }
@@ -1083,17 +1247,17 @@ private fun ServiceNotice(
 
 @Composable
 private fun InlineNotice(message: String, isError: Boolean) {
-    val color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+        color = if (isError) Color(0xFF381116) else Color(0xFF131A2A),
+        border = BorderStroke(1.dp, if (isError) Color(0xFFEF4444).copy(alpha = 0.6f) else Color(0xFF243047)),
         shape = RoundedCornerShape(12.dp)
     ) {
         Text(
             message,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             style = MaterialTheme.typography.bodyMedium,
-            color = if (isError) MaterialTheme.colorScheme.onErrorContainer else color
+            color = if (isError) Color(0xFFFCA5A5) else Color(0xFF94A3B8)
         )
     }
 }

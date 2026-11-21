@@ -11,6 +11,8 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 apply plugin: 'org.jetbrains.kotlin.plugin.serialization'
+apply plugin: 'com.google.gms.google-services'
+apply plugin: 'com.google.firebase.crashlytics'
 
 android {
     namespace 'com.mobidesk.android'
@@ -21,8 +23,8 @@ android {
         applicationId 'com.mobidesk.android'
         minSdk rootProject.ext.minApi
         targetSdk rootProject.ext.targetApi
-        versionCode 6
-        versionName '0.6.0'
+        versionCode 7
+        versionName '0.7.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         buildConfigField 'String', 'SUPABASE_URL', "\"${supabaseUrl}\""
         buildConfigField 'String', 'SUPABASE_PUBLISHABLE_KEY', "\"${supabasePublishableKey}\""
@@ -112,6 +114,11 @@ dependencies {
     implementation 'io.ktor:ktor-client-android:3.4.3'
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0'
     implementation 'androidx.security:security-crypto:1.1.0'
+
+    // Firebase BoM and Crashlytics / Analytics
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+    implementation 'com.google.firebase:firebase-crashlytics-ktx'
+    implementation 'com.google.firebase:firebase-analytics-ktx'
 
     debugImplementation 'androidx.compose.ui:ui-tooling'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
