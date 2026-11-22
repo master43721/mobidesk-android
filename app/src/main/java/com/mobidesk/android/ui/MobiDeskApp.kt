@@ -970,7 +970,7 @@ private fun SignInScreen(
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                 } else {
                     Text(
-                        "Sign In",
+                        "Sign in",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                     Spacer(Modifier.width(8.dp))
