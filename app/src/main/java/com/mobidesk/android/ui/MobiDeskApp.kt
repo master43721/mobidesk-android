@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -96,6 +98,13 @@ fun MobiDeskApp(
     var password by remember { mutableStateOf("") }
     var route by rememberSaveable { mutableStateOf(SignedOutRoute.SIGN_IN.name) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    val uiPrefs = remember(context) {
+        context.getSharedPreferences("mobidesk_ui_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    var onboardingCompleted by rememberSaveable {
+        mutableStateOf(uiPrefs.getBoolean("onboarding_completed", false))
+    }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.isAuthenticated) {
         if (state.isAuthenticated) password = ""
@@ -118,8 +127,9 @@ fun MobiDeskApp(
         }
     }
 
-    BackHandler(enabled = state.isPasswordRecovery || state.isRecoveryInterrupted || route != SignedOutRoute.SIGN_IN.name || showSettings) {
+    BackHandler(enabled = showGuide || state.isPasswordRecovery || state.isRecoveryInterrupted || route != SignedOutRoute.SIGN_IN.name || showSettings) {
         when {
+            showGuide -> showGuide = false
             state.isPasswordRecovery -> viewModel.cancelPasswordRecovery()
             state.isRecoveryInterrupted -> viewModel.retryRecoveryAfterInterruption()
             showSettings -> showSettings = false
@@ -129,8 +139,14 @@ fun MobiDeskApp(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        color = Color(0xFF0B0F19)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
         when {
             state.isRestoringSession -> LoadingScreen(stringResource(R.string.checking_status))
             state.isRecoveryInterrupted -> RecoveryInterruptedScreen(
@@ -148,6 +164,13 @@ fun MobiDeskApp(
                 state = state,
                 onSave = viewModel::updateRecoveredPassword,
                 onBack = viewModel::cancelPasswordRecovery
+            )
+            !state.isAuthenticated && (!onboardingCompleted || showGuide) -> OnboardingScreen(
+                onComplete = {
+                    uiPrefs.edit().putBoolean("onboarding_completed", true).apply()
+                    onboardingCompleted = true
+                    showGuide = false
+                }
             )
             !state.isAuthenticated && route == SignedOutRoute.RESET_REQUEST.name -> PasswordResetRequestScreen(
                 state = state,
@@ -167,7 +190,8 @@ fun MobiDeskApp(
                 onForgotPassword = {
                     viewModel.clearMessages()
                     route = SignedOutRoute.RESET_REQUEST.name
-                }
+                },
+                onShowGuide = { showGuide = true }
             )
             showSettings -> SettingsScreen(
                 state = state,
@@ -255,8 +279,10 @@ fun MobiDeskApp(
                 onForgotPassword = {
                     viewModel.clearMessages()
                     route = SignedOutRoute.RESET_REQUEST.name
-                }
+                },
+                onShowGuide = { showGuide = true }
             )
+        }
         }
 
         if (state.showGuestCredentialPrompt) {
@@ -800,9 +826,9 @@ private fun SignInScreen(
     password: String,
     onPasswordChange: (String) -> Unit,
     onSignIn: () -> Unit,
-    onForgotPassword: () -> Unit
+    onForgotPassword: () -> Unit,
+    onShowGuide: () -> Unit = {}
 ) {
-    var showOnboarding by rememberSaveable { mutableStateOf(true) }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
@@ -835,34 +861,16 @@ private fun SignInScreen(
                 )
             }
 
-            if (showOnboarding) {
-                Spacer(Modifier.height(24.dp))
-                OnboardingCards(
-                    onDismiss = { showOnboarding = false }
+            Spacer(Modifier.height(10.dp))
+            TextButton(
+                onClick = onShowGuide,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text(
+                    "View guide",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF94A3B8)
                 )
-                Spacer(Modifier.height(6.dp))
-                TextButton(
-                    onClick = { showOnboarding = false },
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Text(
-                        "Skip to Sign In →",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFF10B981)
-                    )
-                }
-            } else {
-                Spacer(Modifier.height(12.dp))
-                TextButton(
-                    onClick = { showOnboarding = true },
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text(
-                        "Show workspace intro",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF94A3B8)
-                    )
-                }
             }
 
             Spacer(Modifier.height(24.dp))

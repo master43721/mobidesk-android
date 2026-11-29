@@ -21,6 +21,7 @@ class MobiDeskSmokeTest {
             context.getSharedPreferences("mobidesk_secure_session", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("mobidesk_session", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("mobidesk_recovery_state", Context.MODE_PRIVATE).edit().clear().commit()
+            context.getSharedPreferences("mobidesk_ui_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         } catch (_: Throwable) {}
     }
 
@@ -31,14 +32,26 @@ class MobiDeskSmokeTest {
             context.getSharedPreferences("mobidesk_secure_session", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("mobidesk_session", Context.MODE_PRIVATE).edit().clear().commit()
             context.getSharedPreferences("mobidesk_recovery_state", Context.MODE_PRIVATE).edit().clear().commit()
+            context.getSharedPreferences("mobidesk_ui_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         } catch (_: Throwable) {}
+    }
+
+    private fun waitForSignInScreen() {
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Sign in").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (compose.onAllNodesWithText("Skip").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Skip").performClick()
+        }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Sign in").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
     fun signInScreenDoesNotOfferFakePreviewAccess() {
-        compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText("Sign in").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForSignInScreen()
         compose.onNodeWithText("MobiDesk").assertIsDisplayed()
         compose.onNodeWithText("Sign in").assertIsDisplayed()
         compose.onNodeWithText("Forgot password?").performScrollTo().assertIsDisplayed()
@@ -52,9 +65,7 @@ class MobiDeskSmokeTest {
 
     @Test
     fun passwordRecoveryRequestScreenOpensWithoutSendingAnEmail() {
-        compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText("Sign in").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForSignInScreen()
         compose.onNodeWithText("Forgot password?").performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
             compose.onAllNodesWithText("Reset your password").fetchSemanticsNodes().isNotEmpty()
@@ -74,9 +85,7 @@ class MobiDeskSmokeTest {
         val email = System.getenv("TEST_STUDENT_EMAIL") ?: "y25cs340@rvrjc.ac.in"
         val password = System.getenv("TEST_STUDENT_PASSWORD") ?: "rvrjc@1985"
 
-        compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText("Sign in").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForSignInScreen()
 
         // Enter student email & password
         compose.onNodeWithText("School email").performScrollTo().performTextInput(email)
