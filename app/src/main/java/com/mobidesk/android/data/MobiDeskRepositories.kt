@@ -15,6 +15,8 @@ import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 interface AuthRepository {
     val sessionStatus: Flow<SessionStatus>
@@ -104,7 +106,7 @@ class StudentWorkspaceRepository(private val client: SupabaseClient) : Workspace
         if (vmId.isBlank()) return false
         return client.postgrest.rpc(
             function = "heartbeat_vm",
-            parameters = VmIdParams(vmId = vmId)
+            parameters = buildJsonObject { put("p_vm_id", vmId) }
         ).decodeAs<Boolean>()
     }
 
@@ -112,7 +114,7 @@ class StudentWorkspaceRepository(private val client: SupabaseClient) : Workspace
         if (vmId.isBlank()) return false
         return client.postgrest.rpc(
             function = "release_vm",
-            parameters = VmIdParams(vmId = vmId)
+            parameters = buildJsonObject { put("p_vm_id", vmId) }
         ).decodeAs<Boolean>()
     }
 
@@ -154,12 +156,6 @@ class StudentWorkspaceRepository(private val client: SupabaseClient) : Workspace
         }
     }
 }
-
-@Serializable
-data class VmIdParams(
-    @SerialName("p_vm_id")
-    val vmId: String
-)
 
 @Serializable
 data class StudentProfile(
