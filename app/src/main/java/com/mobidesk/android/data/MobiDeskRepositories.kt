@@ -10,6 +10,7 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserInfo
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.SerialName
@@ -29,6 +30,8 @@ interface AuthRepository {
 
 interface WorkspaceRepository {
     suspend fun loadFor(userId: String): StudentWorkspaceResult
+    suspend fun heartbeatVm(vmId: String): Boolean = true
+    suspend fun releaseVm(vmId: String): Boolean = true
 }
 
 class SupabaseAuthRepository(private val client: SupabaseClient) : AuthRepository {
@@ -87,11 +90,30 @@ class StudentWorkspaceRepository(private val client: SupabaseClient) : Workspace
         val profile = profiles.firstOrNull()
             ?: return StudentWorkspaceResult.AccountNotProvisioned
 
-        val assignedVms = client.from("vms").select(
-            columns = Columns.list("id", "name", "hostname")
-        ).decodeList<VmSummary>()
+        val claimedVms = client.postgrest.rpc(function = "claim_vm")
+            .decodeList<VmSummary>()
 
-        return resolve(profile, assignedVms)
+        if (claimedVms.isEmpty()) {
+            return StudentWorkspaceResult.PoolBusy(profile)
+        }
+
+        return resolve(profile, claimedVms)
+    }
+
+    override suspend fun heartbeatVm(vmId: String): Boolean {
+        if (vmId.isBlank()) return false
+        return client.postgrest.rpc(
+            function = "heartbeat_vm",
+            parameters = VmIdParams(vmId = vmId)
+        ).decodeAs<Boolean>()
+    }
+
+    override suspend fun releaseVm(vmId: String): Boolean {
+        if (vmId.isBlank()) return false
+        return client.postgrest.rpc(
+            function = "release_vm",
+            parameters = VmIdParams(vmId = vmId)
+        ).decodeAs<Boolean>()
     }
 
     companion object {
@@ -116,7 +138,10 @@ class StudentWorkspaceRepository(private val client: SupabaseClient) : Workspace
                             assignedWorkspace = AssignedWorkspace(
                                 displayLabel = vm.name,
                                 assignmentTag = derivedTag,
-                                hostname = vm.hostname
+                                hostname = vm.hostname,
+                                vmId = vm.id,
+                                lanUrl = vm.lanUrl,
+                                brokerPort = vm.brokerPort
                             )
                         )
                     }
@@ -131,6 +156,12 @@ class StudentWorkspaceRepository(private val client: SupabaseClient) : Workspace
 }
 
 @Serializable
+data class VmIdParams(
+    @SerialName("p_vm_id")
+    val vmId: String
+)
+
+@Serializable
 data class StudentProfile(
     val id: String,
     val name: String,
@@ -141,19 +172,31 @@ data class StudentProfile(
 data class VmSummary(
     val id: String,
     val name: String,
-    val hostname: String? = null
+    val hostname: String? = null,
+    @SerialName("lan_url")
+    val lanUrl: String? = null,
+    @SerialName("broker_port")
+    val brokerPort: Int? = null,
+    val status: String? = null
 )
 
 data class AssignedWorkspace(
     val displayLabel: String,
     val assignmentTag: String,
-    val hostname: String? = null
+    val hostname: String? = null,
+    val vmId: String? = null,
+    val lanUrl: String? = null,
+    val brokerPort: Int? = null
 )
 
 sealed interface StudentWorkspaceResult {
     data object AccountNotProvisioned : StudentWorkspaceResult
 
     data class NoAssignment(
+        val profile: StudentProfile
+    ) : StudentWorkspaceResult
+
+    data class PoolBusy(
         val profile: StudentProfile
     ) : StudentWorkspaceResult
 

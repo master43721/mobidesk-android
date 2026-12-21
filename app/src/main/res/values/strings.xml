@@ -27,6 +27,9 @@
     <!-- Parent error catalogue (PRD v1.2 §12 / FP-02 §7) -->
     <string name="error_auth_01">Your sign-in session expired. Sign in again.</string>
     <string name="error_assign_01">No Cloud PC is assigned to your account. Contact the lab administrator.</string>
+    <string name="pool_busy_title">All lab VMs are busy</string>
+    <string name="error_pool_busy">All lab VMs are currently busy. Please try again in a moment.</string>
+    <string name="lan_direct_badge">LAN Direct</string>
     <string name="error_assign_02">We could not verify your assigned Cloud PC. Try again.</string>
     <string name="error_assign_03">Your Cloud PC assignment needs administrator review.</string>
     <string name="error_vm_01">Your Cloud PC is powered off. Contact the lab administrator.</string>

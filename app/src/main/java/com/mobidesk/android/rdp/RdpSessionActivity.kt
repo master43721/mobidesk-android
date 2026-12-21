@@ -82,6 +82,8 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
     private var exitButton: TextView? = null
     private var collapseHandle: TextView? = null
     private var isPillCollapsed = false
+    private var onSessionEndedCallback: (() -> Unit)? = null
+    private val sessionReleaseNotified = java.util.concurrent.atomic.AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,6 +95,7 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
             finish()
             return
         }
+        onSessionEndedCallback = sessionData.onSessionEnded
 
         setContentView(R.layout.session)
 
@@ -187,6 +190,7 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
         val targetWidth = calculatedWidth.coerceIn(1280, 1600)
 
         // Launch session with calculated edge-to-edge native landscape resolution
+        sessionData.onSessionStarted?.invoke()
         sessionManager.startSession(
             grant = sessionData.grant,
             credentials = sessionData.credentials,
@@ -773,6 +777,7 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
 
     override fun onStateChanged(state: RdpSessionState) {
         if (state == RdpSessionState.DISCONNECTED) {
+            notifySessionEndedOnce()
             runOnUiThread {
                 loadingOverlay?.visibility = View.GONE
             }
@@ -901,7 +906,16 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
         return super.onKeyMultiple(keyCode, repeatCount, event)
     }
 
+    private fun notifySessionEndedOnce() {
+        if (sessionReleaseNotified.compareAndSet(false, true)) {
+            val callback = onSessionEndedCallback
+            onSessionEndedCallback = null
+            callback?.invoke()
+        }
+    }
+
     private fun disconnectAndExit() {
+        notifySessionEndedOnce()
         runOnUiThread {
             loadingOverlay?.visibility = View.GONE
         }
@@ -911,6 +925,10 @@ class RdpSessionActivity : ComponentActivity(), RdpSessionListener {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (!isChangingConfigurations) {
+            notifySessionEndedOnce()
+        }
+        onSessionEndedCallback = null
         loadingOverlay = null
         cursorArrowView = null
         if (::sessionManager.isInitialized) {

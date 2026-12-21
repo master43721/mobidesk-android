@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Enforce HTTPS for all public hosts (Cloudflare Tunnel, Supabase, etc.) -->
+    <base-config cleartextTrafficPermitted="false" />
+
+    <!-- Allow cleartext HTTP/WS solely for the local lab server (R2 LAN Direct Mode) -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">172.16.33.250</domain>
+    </domain-config>
+</network-security-config>
