@@ -25,8 +25,31 @@ object BrokerEndpointResolver {
     suspend fun resolve(
         lanUrl: String?,
         tunnelUrl: String?,
+        fallbackUrl: String
+    ): ResolvedBrokerEndpoint = resolveInternal(
+        lanUrl = lanUrl,
+        tunnelUrl = tunnelUrl,
+        fallbackUrl = fallbackUrl,
+        healthProbe = null
+    )
+
+    suspend fun resolve(
+        lanUrl: String?,
+        tunnelUrl: String?,
         fallbackUrl: String,
-        healthProbe: suspend (String) -> Boolean = { candidate -> probeHealth(candidate, DEFAULT_PROBE_TIMEOUT_MS) }
+        healthProbe: suspend (String) -> Boolean
+    ): ResolvedBrokerEndpoint = resolveInternal(
+        lanUrl = lanUrl,
+        tunnelUrl = tunnelUrl,
+        fallbackUrl = fallbackUrl,
+        healthProbe = healthProbe
+    )
+
+    private suspend fun resolveInternal(
+        lanUrl: String?,
+        tunnelUrl: String?,
+        fallbackUrl: String,
+        healthProbe: (suspend (String) -> Boolean)?
     ): ResolvedBrokerEndpoint {
         val normalizedLan = normalizeHttpUrl(lanUrl)
         val normalizedTunnel = normalizeHttpUrl(tunnelUrl)
@@ -34,7 +57,11 @@ object BrokerEndpointResolver {
 
         if (normalizedLan != null) {
             val reachable = try {
-                healthProbe(normalizedLan)
+                if (healthProbe != null) {
+                    healthProbe(normalizedLan)
+                } else {
+                    probeHealth(normalizedLan, DEFAULT_PROBE_TIMEOUT_MS)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
