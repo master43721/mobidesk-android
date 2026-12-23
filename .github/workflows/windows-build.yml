@@ -1,0 +1,162 @@
+name: Windows Desktop Build
+
+on:
+  push:
+    branches:
+      - r2-vm-pool-lan-direct
+      - main
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-exe:
+    name: Build MobiDesk-Windows-x64.exe
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONIOENCODING: "utf-8"
+      PYTHONUTF8: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: windows/requirements.txt
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r windows/requirements.txt
+
+      - name: Generate MobiDesk icon assets
+        shell: pwsh
+        run: |
+          python windows/generate_icon.py
+          if (-not (Test-Path "windows/assets/mobidesk.ico")) {
+            throw "Failed to generate windows/assets/mobidesk.ico"
+          }
+
+      - name: Syntax check and run offline unit tests
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path windows -Filter *.py -Recurse | ForEach-Object {
+            Write-Host "Checking syntax: $($_.FullName)"
+            python -m py_compile $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python -m unittest discover -s windows/tests -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Inject build-time Supabase config
+        shell: bash
+        env:
+          SECRET_MOBIDESK_URL: ${{ secrets.MOBIDESK_SUPABASE_URL }}
+          SECRET_MOBIDESK_KEY: ${{ secrets.MOBIDESK_SUPABASE_ANON_KEY }}
+          SECRET_SUPA_URL: ${{ secrets.SUPABASE_URL }}
+          SECRET_SUPA_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+
+          url = (os.environ.get("SECRET_MOBIDESK_URL") or os.environ.get("SECRET_SUPA_URL") or "").strip()
+          key = (os.environ.get("SECRET_MOBIDESK_KEY") or os.environ.get("SECRET_SUPA_KEY") or "").strip()
+
+          gradle_text = Path("app/build.gradle").read_text(encoding="utf-8")
+          if not url:
+              m = re.search(r"SUPABASE_URL['\"],\s*System\.getenv\([^)]+\)\s*\?:\s*'([^']+)'", gradle_text)
+              if m:
+                  url = m.group(1).strip()
+                  print("Using public SUPABASE_URL default from app/build.gradle")
+          if not key:
+              m = re.search(r"SUPABASE_PUBLISHABLE_KEY['\"],\s*System\.getenv\([^)]+\)\s*\?:\s*'([^']+)'", gradle_text)
+              if m:
+                  key = m.group(1).strip()
+                  print("Using public SUPABASE_PUBLISHABLE_KEY default from app/build.gradle")
+
+          if not url or not key:
+              raise SystemExit("Missing MOBIDESK_SUPABASE_URL or MOBIDESK_SUPABASE_ANON_KEY.")
+
+          out = Path("windows/_build_config.py")
+          out.write_text(
+              "# Auto-generated during CI build; do not commit.\n"
+              f"SUPABASE_URL = {json.dumps(url)}\n"
+              f"SUPABASE_ANON_KEY = {json.dumps(key)}\n",
+              encoding="utf-8",
+          )
+          print(f"Wrote {out} (url_len={len(url)}, key_len={len(key)})")
+          PY
+
+      - name: Build single-file executable with PyInstaller
+        shell: pwsh
+        working-directory: windows
+        run: |
+          pyinstaller `
+            --noconfirm `
+            --clean `
+            --onefile `
+            --windowed `
+            --name MobiDesk-Windows-x64 `
+            --icon assets/mobidesk.ico `
+            --paths . `
+            --add-data "assets;assets" `
+            --hidden-import _build_config `
+            --hidden-import certifi `
+            --collect-data certifi `
+            main.py
+
+          if (-not (Test-Path "dist/MobiDesk-Windows-x64.exe")) {
+            throw "PyInstaller did not produce dist/MobiDesk-Windows-x64.exe"
+          }
+
+      - name: Compute SHA-256 checksum
+        shell: pwsh
+        working-directory: windows/dist
+        run: |
+          $exe = "MobiDesk-Windows-x64.exe"
+          $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  $exe" | Set-Content -Path "SHA256SUMS.txt" -Encoding ASCII
+          $size = (Get-Item $exe).Length
+          Write-Host "Built $exe ($size bytes)"
+          Write-Host "SHA-256: $hash"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobiDesk-Windows-x64
+          path: |
+            windows/dist/MobiDesk-Windows-x64.exe
+            windows/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release (windows-latest-exe)
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: windows-latest-exe
+          name: "MobiDesk Windows x64 (Latest Build)"
+          body: |
+            Standalone Windows 10/11 executable for MobiDesk R2 (VM Pool + LAN Direct / Cloudflare Tunnel).
+
+            - Built from commit `${{ github.sha }}` on branch `${{ github.ref_name }}`
+            - Verify integrity with `SHA256SUMS.txt`
+            - Requires Windows 10/11 (uses built-in `mstsc.exe`)
+          files: |
+            windows/dist/MobiDesk-Windows-x64.exe
+            windows/dist/SHA256SUMS.txt
+          overwrite_files: true
+          make_latest: "false"
