@@ -16,17 +16,30 @@ APP_TAGLINE = "CLOUD WORKSPACE"
 APP_VERSION = "0.8.0"
 DEFAULT_RDP_USERNAME = r".\demo_student"
 HEARTBEAT_INTERVAL_SECONDS = 60
-PROBE_TIMEOUT_SECONDS = 2.0
-HTTP_TIMEOUT_SECONDS = 8.0
+
+# Explicit (connect_timeout, read_timeout) tuples in seconds.
+SUPABASE_TIMEOUT = (5.0, 10.0)
+LAN_PROBE_TIMEOUT = (1.5, 1.5)
+VM_STATUS_TIMEOUT = (4.0, 8.0)
+SESSION_GRANT_TIMEOUT = (4.0, 8.0)
+RELEASE_TIMEOUT = (3.0, 5.0)
+
+# Legacy scalar aliases kept for backwards compatibility.
+PROBE_TIMEOUT_SECONDS = LAN_PROBE_TIMEOUT[0]
+HTTP_TIMEOUT_SECONDS = SUPABASE_TIMEOUT[1]
 
 
 @dataclass(frozen=True)
 class AppConfig:
     supabase_url: str
     supabase_anon_key: str
+    config_source: str = "missing"
     default_rdp_username: str = DEFAULT_RDP_USERNAME
     heartbeat_interval_seconds: int = HEARTBEAT_INTERVAL_SECONDS
-    probe_timeout_seconds: float = PROBE_TIMEOUT_SECONDS
+    probe_timeout: tuple[float, float] = LAN_PROBE_TIMEOUT
+    supabase_timeout: tuple[float, float] = SUPABASE_TIMEOUT
+    vm_status_timeout: tuple[float, float] = VM_STATUS_TIMEOUT
+    session_grant_timeout: tuple[float, float] = SESSION_GRANT_TIMEOUT
 
     @property
     def is_configured(self) -> bool:
@@ -52,22 +65,32 @@ def _load_build_config() -> tuple[str, str]:
 def load_config() -> AppConfig:
     build_url, build_key = _load_build_config()
 
-    url = (
+    env_url = (
         os.environ.get("MOBIDESK_SUPABASE_URL")
         or os.environ.get("SUPABASE_URL")
-        or build_url
         or ""
-    ).strip().rstrip("/")
-
-    anon_key = (
+    ).strip()
+    env_key = (
         os.environ.get("MOBIDESK_SUPABASE_ANON_KEY")
         or os.environ.get("SUPABASE_PUBLISHABLE_KEY")
         or os.environ.get("SUPABASE_ANON_KEY")
-        or build_key
         or ""
     ).strip()
+
+    url = (env_url or build_url).rstrip("/")
+    anon_key = env_key or build_key
+
+    if env_url and env_key:
+        source = "env"
+    elif build_url and build_key:
+        source = "_build_config"
+    elif url and anon_key:
+        source = "mixed(env+_build_config)"
+    else:
+        source = "missing"
 
     return AppConfig(
         supabase_url=url,
         supabase_anon_key=anon_key,
+        config_source=source,
     )

@@ -76,16 +76,21 @@ jobs:
           url = (os.environ.get("SECRET_MOBIDESK_URL") or os.environ.get("SECRET_SUPA_URL") or "").strip()
           key = (os.environ.get("SECRET_MOBIDESK_KEY") or os.environ.get("SECRET_SUPA_KEY") or "").strip()
 
+          url_src = "secret" if (os.environ.get("SECRET_MOBIDESK_URL") or os.environ.get("SECRET_SUPA_URL")) else "none"
+          key_src = "secret" if (os.environ.get("SECRET_MOBIDESK_KEY") or os.environ.get("SECRET_SUPA_KEY")) else "none"
+
           gradle_text = Path("app/build.gradle").read_text(encoding="utf-8")
           if not url:
               m = re.search(r"SUPABASE_URL['\"],\s*System\.getenv\([^)]+\)\s*\?:\s*'([^']+)'", gradle_text)
               if m:
                   url = m.group(1).strip()
+                  url_src = "app/build.gradle"
                   print("Using public SUPABASE_URL default from app/build.gradle")
           if not key:
               m = re.search(r"SUPABASE_PUBLISHABLE_KEY['\"],\s*System\.getenv\([^)]+\)\s*\?:\s*'([^']+)'", gradle_text)
               if m:
                   key = m.group(1).strip()
+                  key_src = "app/build.gradle"
                   print("Using public SUPABASE_PUBLISHABLE_KEY default from app/build.gradle")
 
           if not url or not key:
@@ -98,7 +103,7 @@ jobs:
               f"SUPABASE_ANON_KEY = {json.dumps(key)}\n",
               encoding="utf-8",
           )
-          print(f"Wrote {out} (url_len={len(url)}, key_len={len(key)})")
+          print(f"Wrote {out} (url_source={url_src}, url_len={len(url)}, key_source={key_src}, key_len={len(key)})")
           PY
 
       - name: Build single-file executable with PyInstaller

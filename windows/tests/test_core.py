@@ -32,6 +32,9 @@ from models import (
     WorkspaceStateKind,
 )
 from rdp_launcher import build_rdp_content
+from http_utils import describe_requests_error, make_http_session
+from logger import _redact
+import requests
 
 
 class _MockServerHandler(BaseHTTPRequestHandler):
@@ -262,6 +265,40 @@ class TestApiClientWithMockServer(unittest.TestCase):
         with self.assertRaises(ApiError) as ctx:
             self.client.sign_in("ada@lab.edu", "wrong")
         self.assertEqual(ctx.exception.message, "Invalid login credentials.")
+
+    def test_load_workspace_emits_progress(self):
+        events = []
+        ws = self.client.load_workspace("jwt-abc", "u-1", on_progress=lambda t, _s: events.append(t))
+        self.assertEqual(ws.kind, WorkspaceStateKind.ASSIGNED)
+        self.assertEqual(events, ["Loading student profile…", "Claiming lab VM…"])
+
+
+class TestHardeningHelpers(unittest.TestCase):
+    def test_http_session_disables_trust_env_and_retries(self):
+        session = make_http_session()
+        try:
+            self.assertFalse(session.trust_env)
+            adapter = session.get_adapter("https://example.com")
+            self.assertEqual(adapter.max_retries.total, 0)
+        finally:
+            session.close()
+
+    def test_describe_requests_error_categories(self):
+        self.assertIn("timed out while connecting", describe_requests_error(requests.ConnectTimeout(), "Sign-in"))
+        self.assertIn("timed out waiting", describe_requests_error(requests.ReadTimeout(), "Sign-in"))
+        self.assertIn("TLS", describe_requests_error(requests.exceptions.SSLError("bad cert"), "Sign-in"))
+
+    def test_log_redaction_strips_tokens(self):
+        sample = (
+            "Authorization: Bearer abc.def.ghi "
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c "
+            "sb_publishable_secretvalue12345 grant_abcdef123456"
+        )
+        redacted = _redact(sample)
+        self.assertNotIn("abc.def.ghi", redacted)
+        self.assertNotIn("SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c", redacted)
+        self.assertNotIn("secretvalue12345", redacted)
+        self.assertNotIn("grant_abcdef123456", redacted)
 
 
 class TestLocalRdpRelayBridge(unittest.TestCase):

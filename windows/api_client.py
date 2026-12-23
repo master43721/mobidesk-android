@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional, Tuple, Union
+from urllib.parse import urlparse
 
 import requests
 
-from config import HTTP_TIMEOUT_SECONDS
+from config import (
+    RELEASE_TIMEOUT,
+    SESSION_GRANT_TIMEOUT,
+    SUPABASE_TIMEOUT,
+    VM_STATUS_TIMEOUT,
+)
+from http_utils import describe_requests_error, make_http_session
+from logger import get_logger
 from models import (
     ApiError,
     AssignedWorkspace,
@@ -22,6 +30,13 @@ from models import (
     WorkspaceResult,
     WorkspaceStateKind,
 )
+
+TimeoutType = Union[float, Tuple[float, float]]
+
+
+def _safe_url_label(url: str) -> str:
+    parsed = urlparse(url)
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
 
 
 def _safe_auth_error_message(resp: requests.Response) -> str:
@@ -42,7 +57,7 @@ def _safe_auth_error_message(resp: requests.Response) -> str:
         return "Too many sign-in requests have been made. Please wait before retrying."
     if resp.status_code in (400, 401):
         return "Invalid login credentials."
-    return "We couldn't reach the sign-in service. Check your connection and try again."
+    return f"Sign-in service returned HTTP {resp.status_code}. Please try again."
 
 
 def _parse_retry_after(resp: requests.Response, default: int = 10) -> int:
@@ -76,13 +91,54 @@ class MobiDeskApiClient:
         supabase_url: str,
         supabase_anon_key: str,
         *,
-        timeout_seconds: float = HTTP_TIMEOUT_SECONDS,
+        supabase_timeout: TimeoutType = SUPABASE_TIMEOUT,
+        vm_status_timeout: TimeoutType = VM_STATUS_TIMEOUT,
+        session_grant_timeout: TimeoutType = SESSION_GRANT_TIMEOUT,
+        release_timeout: TimeoutType = RELEASE_TIMEOUT,
         session: Optional[requests.Session] = None,
     ) -> None:
         self.supabase_url = supabase_url.strip().rstrip("/")
         self.supabase_anon_key = supabase_anon_key.strip()
-        self.timeout_seconds = timeout_seconds
-        self._http = session or requests.Session()
+        self.supabase_timeout = supabase_timeout
+        self.vm_status_timeout = vm_status_timeout
+        self.session_grant_timeout = session_grant_timeout
+        self.release_timeout = release_timeout
+        self._injected_session = session
+
+    def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        label: str,
+        timeout: TimeoutType,
+        **kwargs: Any,
+    ) -> requests.Response:
+        log = get_logger()
+        safe_url = _safe_url_label(url)
+        t0 = time.monotonic()
+        owns_session = self._injected_session is None
+        http = self._injected_session if not owns_session else make_http_session()
+        try:
+            log.info("HTTP %s %s (timeout=%s)", method, safe_url, timeout)
+            resp = http.request(method, url, timeout=timeout, **kwargs)
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            log.info("HTTP %s %s -> %s (%d ms)", method, safe_url, resp.status_code, elapsed_ms)
+            return resp
+        except requests.RequestException as exc:
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            log.warning(
+                "HTTP %s %s failed: %s: %s (%d ms)",
+                method,
+                safe_url,
+                type(exc).__name__,
+                exc,
+                elapsed_ms,
+            )
+            raise ApiError(describe_requests_error(exc, label), is_network_error=True) from exc
+        finally:
+            if owns_session:
+                http.close()
 
     def _supabase_headers(self, access_token: Optional[str] = None, *, json_body: bool = False) -> dict[str, str]:
         headers = {
@@ -97,15 +153,14 @@ class MobiDeskApiClient:
 
     def sign_in(self, email: str, password: str) -> AuthSession:
         url = f"{self.supabase_url}/auth/v1/token?grant_type=password"
-        try:
-            resp = self._http.post(
-                url,
-                headers=self._supabase_headers(json_body=True),
-                json={"email": email.strip(), "password": password},
-                timeout=self.timeout_seconds,
-            )
-        except requests.RequestException as exc:
-            raise ApiError("No internet connection available.", is_network_error=True) from exc
+        resp = self._request(
+            "POST",
+            url,
+            label="Sign-in",
+            timeout=self.supabase_timeout,
+            headers=self._supabase_headers(json_body=True),
+            json={"email": email.strip(), "password": password},
+        )
 
         if resp.status_code != 200:
             raise ApiError(
@@ -114,7 +169,11 @@ class MobiDeskApiClient:
                 is_rate_limited=resp.status_code == 429,
             )
 
-        data = resp.json()
+        try:
+            data = resp.json()
+        except Exception as exc:
+            raise ApiError("Sign-in service returned an invalid response.", status_code=resp.status_code) from exc
+
         access_token = str(data.get("access_token") or "").strip()
         user = data.get("user") or {}
         user_id = str(user.get("id") or "").strip()
@@ -133,32 +192,24 @@ class MobiDeskApiClient:
         if not access_token:
             return
         url = f"{self.supabase_url}/auth/v1/logout?scope=local"
-        try:
-            self._http.post(
-                url,
-                headers=self._supabase_headers(access_token),
-                timeout=self.timeout_seconds,
-            )
-        except requests.RequestException as exc:
-            raise ApiError(
-                "Could not confirm sign-out with the service.",
-                is_network_error=True,
-            ) from exc
+        self._request(
+            "POST",
+            url,
+            label="Sign-out",
+            timeout=self.release_timeout,
+            headers=self._supabase_headers(access_token),
+        )
 
     def fetch_student_profile(self, access_token: str, user_id: str) -> Optional[StudentProfile]:
         url = f"{self.supabase_url}/rest/v1/students"
-        try:
-            resp = self._http.get(
-                url,
-                headers=self._supabase_headers(access_token),
-                params={"select": "id,name,college", "id": f"eq.{user_id}"},
-                timeout=self.timeout_seconds,
-            )
-        except requests.RequestException as exc:
-            raise ApiError(
-                "We couldn't reach the sign-in service. Check your connection and try again.",
-                is_network_error=True,
-            ) from exc
+        resp = self._request(
+            "GET",
+            url,
+            label="Student profile",
+            timeout=self.supabase_timeout,
+            headers=self._supabase_headers(access_token),
+            params={"select": "id,name,college", "id": f"eq.{user_id}"},
+        )
 
         if resp.status_code in (401, 403):
             raise ApiError(
@@ -168,7 +219,7 @@ class MobiDeskApiClient:
             )
         if resp.status_code != 200:
             raise ApiError(
-                "We couldn't load your student profile. Please try again.",
+                f"We couldn't load your student profile (HTTP {resp.status_code}). Please try again.",
                 status_code=resp.status_code,
             )
 
@@ -184,18 +235,14 @@ class MobiDeskApiClient:
 
     def claim_vm(self, access_token: str) -> list[VmSummary]:
         url = f"{self.supabase_url}/rest/v1/rpc/claim_vm"
-        try:
-            resp = self._http.post(
-                url,
-                headers=self._supabase_headers(access_token, json_body=True),
-                json={},
-                timeout=self.timeout_seconds,
-            )
-        except requests.RequestException as exc:
-            raise ApiError(
-                "We couldn't reach the lab pool service. Check your connection and try again.",
-                is_network_error=True,
-            ) from exc
+        resp = self._request(
+            "POST",
+            url,
+            label="VM pool claim",
+            timeout=self.supabase_timeout,
+            headers=self._supabase_headers(access_token, json_body=True),
+            json={},
+        )
 
         if resp.status_code in (401, 403):
             raise ApiError(
@@ -205,7 +252,7 @@ class MobiDeskApiClient:
             )
         if resp.status_code != 200:
             raise ApiError(
-                _parse_error_message(resp, "We couldn't claim a lab VM. Please try again."),
+                _parse_error_message(resp, f"We couldn't claim a lab VM (HTTP {resp.status_code}). Please try again."),
                 status_code=resp.status_code,
             )
 
@@ -229,14 +276,24 @@ class MobiDeskApiClient:
             )
         return result
 
-    def load_workspace(self, access_token: str, user_id: str) -> WorkspaceResult:
+    def load_workspace(
+        self,
+        access_token: str,
+        user_id: str,
+        *,
+        on_progress: Optional[Callable[[str, str], None]] = None,
+    ) -> WorkspaceResult:
         if not user_id.strip():
             return WorkspaceResult(kind=WorkspaceStateKind.ACCOUNT_NOT_PROVISIONED)
 
+        if on_progress:
+            on_progress("Loading student profile…", "Verifying your institutional account.")
         profile = self.fetch_student_profile(access_token, user_id)
         if profile is None:
             return WorkspaceResult(kind=WorkspaceStateKind.ACCOUNT_NOT_PROVISIONED)
 
+        if on_progress:
+            on_progress("Claiming lab VM…", "Requesting an available virtual machine from the pool.")
         claimed = self.claim_vm(access_token)
         if not claimed:
             return WorkspaceResult(kind=WorkspaceStateKind.POOL_BUSY, profile=profile)
@@ -274,11 +331,13 @@ class MobiDeskApiClient:
             return False
         url = f"{self.supabase_url}/rest/v1/rpc/heartbeat_vm"
         try:
-            resp = self._http.post(
+            resp = self._request(
+                "POST",
                 url,
+                label="VM heartbeat",
+                timeout=self.supabase_timeout,
                 headers=self._supabase_headers(access_token, json_body=True),
                 json={"p_vm_id": vm_id},
-                timeout=self.timeout_seconds,
             )
             if resp.status_code == 200:
                 val = resp.json()
@@ -292,11 +351,13 @@ class MobiDeskApiClient:
             return False
         url = f"{self.supabase_url}/rest/v1/rpc/release_vm"
         try:
-            resp = self._http.post(
+            resp = self._request(
+                "POST",
                 url,
+                label="VM release",
+                timeout=self.release_timeout,
                 headers=self._supabase_headers(access_token, json_body=True),
                 json={"p_vm_id": vm_id},
-                timeout=self.timeout_seconds,
             )
             if resp.status_code == 200:
                 val = resp.json()
@@ -311,20 +372,16 @@ class MobiDeskApiClient:
 
         url = f"{broker_base_url.strip().rstrip('/')}/v1/vm-status"
         start_mono = time.monotonic()
-        try:
-            resp = self._http.get(
-                url,
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Accept": "application/json",
-                },
-                timeout=self.timeout_seconds,
-            )
-        except requests.RequestException as exc:
-            raise ApiError(
-                "We could not verify your assigned Cloud PC. Try again.",
-                is_network_error=True,
-            ) from exc
+        resp = self._request(
+            "GET",
+            url,
+            label="VM status",
+            timeout=self.vm_status_timeout,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Accept": "application/json",
+            },
+        )
         end_mono = time.monotonic()
 
         if resp.status_code == 200:
@@ -364,7 +421,7 @@ class MobiDeskApiClient:
                 is_auth_expired=True,
             )
         raise ApiError(
-            "We could not verify your assigned Cloud PC. Try again.",
+            f"We could not verify your assigned Cloud PC (HTTP {resp.status_code}). Try again.",
             status_code=resp.status_code,
         )
 
@@ -373,27 +430,18 @@ class MobiDeskApiClient:
             raise ApiError("Your sign-in session expired. Sign in again.", is_auth_expired=True)
 
         url = f"{broker_base_url.strip().rstrip('/')}/v1/session-grants"
-        try:
-            resp = self._http.post(
-                url,
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                },
-                json={},
-                timeout=self.timeout_seconds,
-            )
-        except requests.Timeout as exc:
-            raise ApiError(
-                "We could not reach the session broker in time. Try again.",
-                is_network_error=True,
-            ) from exc
-        except requests.RequestException as exc:
-            raise ApiError(
-                "We could not authorize your remote desktop session. Try again.",
-                is_network_error=True,
-            ) from exc
+        resp = self._request(
+            "POST",
+            url,
+            label="Session broker",
+            timeout=self.session_grant_timeout,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            json={},
+        )
         end_mono = time.monotonic()
 
         if resp.status_code in (200, 201):
@@ -443,6 +491,6 @@ class MobiDeskApiClient:
                 is_auth_expired=True,
             )
         raise ApiError(
-            _parse_error_message(resp, "We could not authorize your remote desktop session. Try again."),
+            _parse_error_message(resp, f"We could not authorize your remote desktop session (HTTP {resp.status_code}). Try again."),
             status_code=resp.status_code,
         )

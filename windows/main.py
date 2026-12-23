@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import os
+import platform
 import sys
 from pathlib import Path
 
@@ -16,6 +16,8 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from config import APP_NAME, APP_VERSION, load_config
+from http_utils import get_ca_bundle_path
+from logger import get_log_path, install_exception_hooks, setup_logging
 from ui import MobiDeskWindow, center_window
 
 
@@ -34,6 +36,29 @@ def _resolve_icon_path() -> Path | None:
 
 
 def main() -> int:
+    log = setup_logging()
+    install_exception_hooks()
+
+    config = load_config()
+    ca_bundle = get_ca_bundle_path()
+    log.info(
+        "Starting %s v%s (frozen=%s, os=%s, python=%s, log=%s)",
+        APP_NAME,
+        APP_VERSION,
+        bool(getattr(sys, "frozen", False)),
+        platform.platform(),
+        platform.python_version(),
+        get_log_path(),
+    )
+    log.info(
+        "Config loaded (source=%s, configured=%s, url_len=%d, key_len=%d, ca_bundle=%s)",
+        config.config_source,
+        config.is_configured,
+        len(config.supabase_url),
+        len(config.supabase_anon_key),
+        bool(ca_bundle),
+    )
+
     # Crisp HiDPI scaling on Windows 10 & 11 (Qt 6 uses Per-Monitor V2 by default).
     if hasattr(Qt.HighDpiScaleFactorRoundingPolicy, "PassThrough"):
         QApplication.setHighDpiScaleFactorRoundingPolicy(
@@ -59,7 +84,6 @@ def main() -> int:
     if icon_path is not None:
         app.setWindowIcon(QIcon(str(icon_path)))
 
-    config = load_config()
     window = MobiDeskWindow(config)
     if icon_path is not None:
         window.setWindowIcon(QIcon(str(icon_path)))

@@ -16,7 +16,7 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QCloseEvent, QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -43,6 +43,7 @@ from endpoint_resolver import (
     is_tag_matching,
     resolve_broker_endpoint,
 )
+from logger import get_log_path, get_logger
 from models import (
     ApiError,
     AssignedWorkspace,
@@ -86,23 +87,64 @@ from theme import (
 )
 
 
-class _WorkerSignals(QObject):
-    finished = Signal(object, object)  # (result, error)
+class _AsyncBridge(QObject):
+    """Main-thread-owned signal bridge so worker QObjects can never be GC'd early."""
 
+    progress = Signal(int, str, str)        # (job_id, title, subtitle)
+    finished = Signal(int, object, object)  # (job_id, result, error)
 
-def _run_async(fn: Callable[[], Any], callback: Callable[[Any, Optional[BaseException]], None]) -> None:
-    signals = _WorkerSignals()
-    signals.finished.connect(callback)
+    def __init__(self, parent: QObject) -> None:
+        super().__init__(parent)
+        self._next_id = 0
+        self._jobs: dict[int, tuple[Optional[Callable[[str, str], None]], Callable[[Any, Optional[BaseException]], None]]] = {}
+        self.progress.connect(self._on_progress, Qt.ConnectionType.QueuedConnection)
+        self.finished.connect(self._on_finished, Qt.ConnectionType.QueuedConnection)
 
-    def runner() -> None:
-        try:
-            res = fn()
-            signals.finished.emit(res, None)
-        except BaseException as exc:
-            signals.finished.emit(None, exc)
+    def submit(
+        self,
+        name: str,
+        fn: Callable[[Callable[[str, str], None]], Any],
+        on_done: Callable[[Any, Optional[BaseException]], None],
+        on_progress: Optional[Callable[[str, str], None]] = None,
+    ) -> int:
+        self._next_id += 1
+        job_id = self._next_id
+        self._jobs[job_id] = (on_progress, on_done)
 
-    t = threading.Thread(target=runner, daemon=True)
-    t.start()
+        log = get_logger()
+
+        def emit_progress(title: str, subtitle: str = "") -> None:
+            log.info("Progress [%s#%d]: %s", name, job_id, title)
+            self.progress.emit(job_id, title, subtitle)
+
+        def runner() -> None:
+            log.info("Worker started: %s#%d", name, job_id)
+            try:
+                res = fn(emit_progress)
+            except BaseException as exc:
+                log.warning("Worker failed: %s#%d (%s: %s)", name, job_id, type(exc).__name__, exc)
+                self.finished.emit(job_id, None, exc)
+            else:
+                log.info("Worker finished: %s#%d", name, job_id)
+                self.finished.emit(job_id, res, None)
+
+        threading.Thread(target=runner, name=f"MobiDesk-{name}-{job_id}", daemon=True).start()
+        return job_id
+
+    @Slot(int, str, str)
+    def _on_progress(self, job_id: int, title: str, subtitle: str) -> None:
+        entry = self._jobs.get(job_id)
+        if entry and entry[0] is not None:
+            entry[0](title, subtitle)
+
+    @Slot(int, object, object)
+    def _on_finished(self, job_id: int, result: Any, error: Optional[BaseException]) -> None:
+        entry = self._jobs.pop(job_id, None)
+        if entry is not None:
+            try:
+                entry[1](result, error)
+            except Exception:
+                get_logger().exception("Unhandled exception in UI callback for job %d", job_id)
 
 
 class SpinnerWidget(QWidget):
@@ -212,7 +254,13 @@ class MobiDeskWindow(QMainWindow):
     def __init__(self, config: AppConfig) -> None:
         super().__init__()
         self.config = config
-        self.api = MobiDeskApiClient(config.supabase_url, config.supabase_anon_key)
+        self.api = MobiDeskApiClient(
+            config.supabase_url,
+            config.supabase_anon_key,
+            supabase_timeout=config.supabase_timeout,
+            vm_status_timeout=config.vm_status_timeout,
+            session_grant_timeout=config.session_grant_timeout,
+        )
 
         # Runtime state
         self._session: Optional[AuthSession] = None
@@ -233,8 +281,8 @@ class MobiDeskWindow(QMainWindow):
         self._last_heartbeat_ok: Optional[bool] = None
         self._tearing_down_session = False
 
-        # Keep references to active async signal wrappers so Qt doesn't GC them mid-flight
-        self._pending_callbacks: set[object] = set()
+        # Main-thread-owned async signal bridge (prevents GC-dropped worker signals).
+        self._async_bridge = _AsyncBridge(self)
 
         self.setWindowTitle(f"{APP_NAME} — {APP_TAGLINE.title()}")
         self.resize(960, 640)
@@ -286,17 +334,22 @@ class MobiDeskWindow(QMainWindow):
         self._show_signin()
 
     # ------------------------------------------------------------------
-    # Async helper retaining signal wrapper reference
+    # Async helper backed by main-thread-owned _AsyncBridge
     # ------------------------------------------------------------------
-    def _dispatch(self, fn: Callable[[], Any], callback: Callable[[Any, Optional[BaseException]], None]) -> None:
-        token = object()
-        self._pending_callbacks.add(token)
+    def _dispatch(
+        self,
+        name: str,
+        fn: Callable[[Callable[[str, str], None]], Any],
+        callback: Callable[[Any, Optional[BaseException]], None],
+        on_progress: Optional[Callable[[str, str], None]] = None,
+    ) -> None:
+        self._async_bridge.submit(name, fn, callback, on_progress=on_progress)
 
-        def wrapped(result: Any, err: Optional[BaseException]) -> None:
-            self._pending_callbacks.discard(token)
-            callback(result, err)
-
-        _run_async(fn, wrapped)
+    def _update_loading_progress(self, title: str, subtitle: str) -> None:
+        if self.stack.currentWidget() == self._page_loading:
+            self._loading_label.setText(title)
+            if subtitle:
+                self._loading_sub.setText(subtitle)
 
     # ------------------------------------------------------------------
     # Screen 1: Sign-in
@@ -908,16 +961,19 @@ class MobiDeskWindow(QMainWindow):
 
         self._signin_error.hide()
         self._set_signin_busy(True)
+        self._show_loading("Authenticating…", "Signing in with your institutional account.")
 
-        def task() -> AuthSession:
+        def task(progress: Callable[[str, str], None]) -> AuthSession:
+            progress("Authenticating…", "Connecting to Supabase Auth.")
             return self.api.sign_in(email, password)
 
         def done(session: Optional[AuthSession], err: Optional[BaseException]) -> None:
             self._set_signin_busy(False)
             if err is not None:
-                msg = err.message if isinstance(err, ApiError) else "We couldn't reach the sign-in service."
+                msg = err.message if isinstance(err, ApiError) else f"Sign-in failed ({type(err).__name__})."
                 self._signin_error.setText(msg)
                 self._signin_error.show()
+                self.stack.setCurrentWidget(self._page_signin)
                 return
             assert session is not None
             self._session = session
@@ -925,7 +981,7 @@ class MobiDeskWindow(QMainWindow):
             self._password_input.clear()
             self._load_workspace()
 
-        self._dispatch(task, done)
+        self._dispatch("signin", task, done, on_progress=self._update_loading_progress)
 
     def _on_sign_out_clicked(self) -> None:
         self._teardown_active_session(show_ended_screen=False)
@@ -938,13 +994,13 @@ class MobiDeskWindow(QMainWindow):
         self._session_generation += 1
 
         if session is not None:
-            def task() -> None:
+            def task(_progress: Callable[[str, str], None]) -> None:
                 try:
                     self.api.sign_out(session.access_token)
                 except Exception:
                     pass
 
-            self._dispatch(task, lambda _r, _e: None)
+            self._dispatch("signout", task, lambda _r, _e: None)
 
         self._show_signin()
 
@@ -966,17 +1022,31 @@ class MobiDeskWindow(QMainWindow):
             "Checking student profile and available virtual machines.",
         )
 
-        def task() -> tuple[WorkspaceResult, Optional[ResolvedBrokerEndpoint], Optional[VmStatusSample], Optional[ApiError]]:
-            ws_res = self.api.load_workspace(session.access_token, session.user_id)
+        def task(
+            progress: Callable[[str, str], None],
+        ) -> tuple[WorkspaceResult, Optional[ResolvedBrokerEndpoint], Optional[VmStatusSample], Optional[ApiError]]:
+            ws_res = self.api.load_workspace(
+                session.access_token,
+                session.user_id,
+                on_progress=progress,
+            )
             if ws_res.kind != WorkspaceStateKind.ASSIGNED or ws_res.assigned is None:
                 return ws_res, None, None, None
+
+            if ws_res.assigned.lan_url:
+                progress("Checking LAN Direct…", "Probing local lab network (1.5s timeout).")
+            else:
+                progress("Selecting tunnel endpoint…", "No LAN Direct URL configured; using Cloudflare Tunnel.")
 
             endpoint = resolve_broker_endpoint(
                 lan_url=ws_res.assigned.lan_url,
                 tunnel_url=ws_res.assigned.hostname,
                 fallback_url=self.config.supabase_url,
-                timeout_seconds=self.config.probe_timeout_seconds,
+                timeout_seconds=self.config.probe_timeout,
             )
+
+            transport = "LAN Direct" if endpoint.is_lan_direct else "Cloudflare Tunnel"
+            progress("Checking VM status…", f"Querying broker over {transport}.")
             status_err: Optional[ApiError] = None
             sample: Optional[VmStatusSample] = None
             try:
@@ -1051,7 +1121,7 @@ class MobiDeskWindow(QMainWindow):
             self._render_dashboard()
             self.stack.setCurrentWidget(self._page_dashboard)
 
-        self._dispatch(task, done)
+        self._dispatch("load_workspace", task, done, on_progress=self._update_loading_progress)
 
     def _render_dashboard(self) -> None:
         if self._session:
@@ -1148,12 +1218,12 @@ class MobiDeskWindow(QMainWindow):
         self._dash_error.hide()
         self._set_dashboard_busy(True)
 
-        def task() -> tuple[ResolvedBrokerEndpoint, VmStatusSample]:
+        def task(_progress: Callable[[str, str], None]) -> tuple[ResolvedBrokerEndpoint, VmStatusSample]:
             endpoint = resolve_broker_endpoint(
                 lan_url=assigned.lan_url,
                 tunnel_url=assigned.hostname,
                 fallback_url=self.config.supabase_url,
-                timeout_seconds=self.config.probe_timeout_seconds,
+                timeout_seconds=self.config.probe_timeout,
             )
             sample = self.api.get_vm_status(endpoint.base_url, session.access_token)
             return endpoint, sample
@@ -1189,7 +1259,7 @@ class MobiDeskWindow(QMainWindow):
                 self._dash_error.show()
             self._render_dashboard()
 
-        self._dispatch(task, done)
+        self._dispatch("refresh_status", task, done)
 
     # ------------------------------------------------------------------
     # Session grant + local loopback WebSocket relay + mstsc.exe launch
@@ -1208,12 +1278,12 @@ class MobiDeskWindow(QMainWindow):
         self._dash_error.hide()
         self._set_dashboard_busy(True, connect_label="Connecting…")
 
-        def task() -> tuple[ResolvedBrokerEndpoint, VmStatusSample, LocalRdpRelayBridge, int]:
+        def task(_progress: Callable[[str, str], None]) -> tuple[ResolvedBrokerEndpoint, VmStatusSample, LocalRdpRelayBridge, int]:
             endpoint = resolve_broker_endpoint(
                 lan_url=assigned.lan_url,
                 tunnel_url=assigned.hostname,
                 fallback_url=self.config.supabase_url,
-                timeout_seconds=self.config.probe_timeout_seconds,
+                timeout_seconds=self.config.probe_timeout,
             )
             sample = self.api.get_vm_status(endpoint.base_url, session.access_token)
             if not is_tag_matching(assigned.assignment_tag, sample.assignment_tag, assigned.display_label):
@@ -1296,7 +1366,7 @@ class MobiDeskWindow(QMainWindow):
             self._session_watch_timer.start()
             self._heartbeat_timer.start()
 
-        self._dispatch(task, done)
+        self._dispatch("connect", task, done)
 
     def _send_heartbeat(self) -> None:
         session = self._session
@@ -1304,7 +1374,7 @@ class MobiDeskWindow(QMainWindow):
         if not session or not vm_id:
             return
 
-        def task() -> bool:
+        def task(_progress: Callable[[str, str], None]) -> bool:
             return self.api.heartbeat_vm(session.access_token, vm_id)
 
         def done(ok: Any, _err: Optional[BaseException]) -> None:
@@ -1317,7 +1387,7 @@ class MobiDeskWindow(QMainWindow):
             else:
                 self._active_heartbeat_lbl.setText(f"Heartbeat: retrying ({ts})")
 
-        self._dispatch(task, done)
+        self._dispatch("heartbeat", task, done)
 
     def _poll_active_session(self) -> None:
         if self._tearing_down_session:
@@ -1364,7 +1434,8 @@ class MobiDeskWindow(QMainWindow):
                     pass
             else:
                 self._dispatch(
-                    lambda: self.api.release_vm(session.access_token, vm_id),
+                    "release_vm",
+                    lambda _p: self.api.release_vm(session.access_token, vm_id),
                     lambda _r, _e: None,
                 )
 
