@@ -27,12 +27,16 @@ import com.mobidesk.android.data.SessionGrantRepository
 import com.mobidesk.android.data.SessionGrantResult
 import com.mobidesk.android.data.WindowsGuestCredentials
 import com.mobidesk.android.data.WorkspaceRepository
+import com.mobidesk.android.network.BrokerEndpointResolver
+import com.mobidesk.android.network.ResolvedBrokerEndpoint
 import com.mobidesk.android.rdp.RdpSessionCarrier
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -59,6 +63,8 @@ data class MobiDeskUiState(
     val isConnectEnabled: Boolean = false,
     val showGuestCredentialPrompt: Boolean = false,
     val isConnectingSession: Boolean = false,
+    val isLanDirect: Boolean = false,
+    val activeBrokerUrl: String? = null,
     val sessionGrant: SessionGrant? = null,
     val isPasswordRecovery: Boolean = false,
     val isRecoveryInterrupted: Boolean = false,
@@ -74,7 +80,9 @@ class MobiDeskViewModel @JvmOverloads constructor(
     private val customStatusRepository: StatusRepository? = null,
     customRecoveryStore: RecoveryStateStore? = null,
     private val clock: MonotonicClock = SystemMonotonicClock,
-    private val customSessionGrantRepository: SessionGrantRepository? = null
+    private val customSessionGrantRepository: SessionGrantRepository? = null,
+    private val brokerHealthProbe: (suspend (String) -> Boolean)? = null,
+    private val heartbeatIntervalMs: Long = 60_000L
 ) : AndroidViewModel(application) {
     private val app = application as? MobiDeskApplication
     private val supabase = app?.supabaseClient
@@ -122,6 +130,9 @@ class MobiDeskViewModel @JvmOverloads constructor(
     private var parallelLoadJob: Job? = null
     private var statusJob: Job? = null
     private var uiAgeTimerJob: Job? = null
+    private var heartbeatJob: Job? = null
+    private var activeSessionVmId: String? = null
+    private val releaseScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     private var nextAllowedStatusRequestAt: Long = 0L
     private var lastActionTapAt: Long = 0L
@@ -323,6 +334,75 @@ class MobiDeskViewModel @JvmOverloads constructor(
         parallelLoadJob = null
         statusJob?.cancel()
         statusJob = null
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        activeSessionVmId = null
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+    }
+
+    private suspend fun resolveBrokerEndpoint(
+        assigned: com.mobidesk.android.data.AssignedWorkspace?
+    ): ResolvedBrokerEndpoint {
+        val probe = brokerHealthProbe
+        return if (probe != null) {
+            BrokerEndpointResolver.resolve(
+                lanUrl = assigned?.lanUrl,
+                tunnelUrl = assigned?.hostname,
+                fallbackUrl = BuildConfig.SUPABASE_URL,
+                healthProbe = probe
+            )
+        } else {
+            BrokerEndpointResolver.resolve(
+                lanUrl = assigned?.lanUrl,
+                tunnelUrl = assigned?.hostname,
+                fallbackUrl = BuildConfig.SUPABASE_URL
+            )
+        }
+    }
+
+    internal fun startSessionHeartbeat(vmId: String) {
+        val wkRepo = workspaceRepository ?: return
+        if (vmId.isBlank()) return
+        activeSessionVmId = vmId
+        heartbeatJob?.cancel()
+        heartbeatJob = viewModelScope.launch(ioDispatcher) {
+            while (isActive) {
+                delay(heartbeatIntervalMs)
+                if (!isActive) break
+                runCatching { wkRepo.heartbeatVm(vmId) }
+            }
+        }
+    }
+
+    internal fun releaseActiveVm(vmId: String?) {
+        val targetVmId = vmId?.takeIf { it.isNotBlank() } ?: activeSessionVmId
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        activeSessionVmId = null
+
+        val wkRepo = workspaceRepository
+        if (wkRepo != null && !targetVmId.isNullOrBlank()) {
+            releaseScope.launch {
+                runCatching { wkRepo.releaseVm(targetVmId) }
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                workspace = null,
+                statusSample = null,
+                isConnectEnabled = false,
+                isLanDirect = false,
+                activeBrokerUrl = null,
+                sessionGrant = null,
+                infoMessage = "Session ended. Your lab VM is being reset."
+            )
+        }
     }
 
     private fun startUiAgeTimer() {
@@ -415,11 +495,13 @@ class MobiDeskViewModel @JvmOverloads constructor(
                     }
 
                     val assigned = workspaceResult.assignedWorkspace
-                    val vmHost = assigned.hostname?.trim().orEmpty()
-                    val effectiveBrokerUrl = if (vmHost.startsWith("http://") || vmHost.startsWith("https://")) {
-                        vmHost.trimEnd('/')
-                    } else {
-                        BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+                    val endpoint = resolveBrokerEndpoint(assigned)
+                    val effectiveBrokerUrl = endpoint.baseUrl
+                    _uiState.update {
+                        it.copy(
+                            isLanDirect = endpoint.isLanDirect,
+                            activeBrokerUrl = effectiveBrokerUrl
+                        )
                     }
 
                     val liveStRepo = DefaultStatusRepository(
@@ -463,6 +545,7 @@ class MobiDeskViewModel @JvmOverloads constructor(
         when (workspaceResult) {
             is StudentWorkspaceResult.AccountNotProvisioned,
             is StudentWorkspaceResult.NoAssignment,
+            is StudentWorkspaceResult.PoolBusy,
             is StudentWorkspaceResult.AssignmentInvalid -> {
                 _uiState.update {
                     it.copy(
@@ -470,6 +553,8 @@ class MobiDeskViewModel @JvmOverloads constructor(
                         isCheckingStatus = false,
                         workspace = workspaceResult,
                         statusSample = null,
+                        isLanDirect = false,
+                        activeBrokerUrl = null,
                         errorMessage = if (workspaceResult is StudentWorkspaceResult.AssignmentInvalid) {
                             "Your Cloud PC assignment needs administrator review."
                         } else null
@@ -577,22 +662,26 @@ class MobiDeskViewModel @JvmOverloads constructor(
 
         if (_uiState.value.isCheckingStatus) return
 
-        val vmHost = currentWorkspace.assignedWorkspace.hostname?.trim().orEmpty()
-        val effectiveBrokerUrl = if (vmHost.startsWith("http://") || vmHost.startsWith("https://")) {
-            vmHost.trimEnd('/')
-        } else {
-            BuildConfig.SUPABASE_URL.trim().trimEnd('/')
-        }
-
-        val stRepo = customStatusRepository ?: DefaultStatusRepository(
-            baseUrl = effectiveBrokerUrl,
-            clock = clock
-        )
-
         statusJob?.cancel()
         statusJob = viewModelScope.launch {
             _uiState.update { it.copy(isCheckingStatus = true, errorMessage = null) }
             recalculateUiAgeAndConnect()
+
+            val stRepo = if (customStatusRepository != null) {
+                customStatusRepository
+            } else {
+                val endpoint = resolveBrokerEndpoint(currentWorkspace.assignedWorkspace)
+                _uiState.update {
+                    it.copy(
+                        isLanDirect = endpoint.isLanDirect,
+                        activeBrokerUrl = endpoint.baseUrl
+                    )
+                }
+                DefaultStatusRepository(
+                    baseUrl = endpoint.baseUrl,
+                    clock = clock
+                )
+            }
 
             val token = auth.currentAccessToken().orEmpty()
             val result = stRepo.getVmStatus(token)
@@ -673,22 +762,26 @@ class MobiDeskViewModel @JvmOverloads constructor(
             domain = ""
         )
 
-        val vmHost = assignedWorkspace.hostname?.trim().orEmpty()
-        val effectiveBrokerUrl = if (vmHost.startsWith("http://") || vmHost.startsWith("https://")) {
-            vmHost.trimEnd('/')
-        } else {
-            BuildConfig.SUPABASE_URL.trim().trimEnd('/')
-        }
-
-        val stRepo = customStatusRepository ?: DefaultStatusRepository(
-            baseUrl = effectiveBrokerUrl,
-            clock = clock
-        )
-
         statusJob?.cancel()
         statusJob = viewModelScope.launch {
             _uiState.update { it.copy(isCheckingStatus = true, errorMessage = null) }
             recalculateUiAgeAndConnect()
+
+            val stRepo = if (customStatusRepository != null) {
+                customStatusRepository
+            } else {
+                val endpoint = resolveBrokerEndpoint(assignedWorkspace)
+                _uiState.update {
+                    it.copy(
+                        isLanDirect = endpoint.isLanDirect,
+                        activeBrokerUrl = endpoint.baseUrl
+                    )
+                }
+                DefaultStatusRepository(
+                    baseUrl = endpoint.baseUrl,
+                    clock = clock
+                )
+            }
 
             val token = auth.currentAccessToken().orEmpty()
             val result = stRepo.getVmStatus(token)
@@ -777,11 +870,13 @@ class MobiDeskViewModel @JvmOverloads constructor(
             }
 
             val assigned = (_uiState.value.workspace as? StudentWorkspaceResult.Assigned)?.assignedWorkspace
-            val vmHost = assigned?.hostname?.trim().orEmpty()
-            val effectiveBrokerUrl = if (vmHost.startsWith("http://") || vmHost.startsWith("https://")) {
-                vmHost.trimEnd('/')
-            } else {
-                BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+            val endpoint = resolveBrokerEndpoint(assigned)
+            val effectiveBrokerUrl = endpoint.baseUrl
+            _uiState.update {
+                it.copy(
+                    isLanDirect = endpoint.isLanDirect,
+                    activeBrokerUrl = effectiveBrokerUrl
+                )
             }
 
             val grantRepo = customSessionGrantRepository ?: DefaultSessionGrantRepository(
@@ -802,10 +897,15 @@ class MobiDeskViewModel @JvmOverloads constructor(
                     } else {
                         "wss://$effectiveBrokerUrl$relayPath"
                     }
+                    val claimedVmId = assigned?.vmId
                     RdpSessionCarrier.stageSession(
                         grant = result.grant,
                         credentials = credentials,
-                        relayUrl = wssUrl
+                        relayUrl = wssUrl,
+                        vmId = claimedVmId,
+                        isLanDirect = endpoint.isLanDirect,
+                        onSessionStarted = claimedVmId?.let { id -> { startSessionHeartbeat(id) } },
+                        onSessionEnded = claimedVmId?.let { id -> { releaseActiveVm(id) } }
                     )
                     _navigateToSessionEvent.tryEmit(Unit)
                 }

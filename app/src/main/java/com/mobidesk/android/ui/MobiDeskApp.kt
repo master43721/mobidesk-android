@@ -221,6 +221,11 @@ fun MobiDeskApp(
                         onRetry = viewModel::retryWorkspaceLoad,
                         onSignOut = viewModel::signOut
                     )
+                    state.workspace is StudentWorkspaceResult.PoolBusy -> PoolBusyScreen(
+                        state = state,
+                        onRetry = viewModel::retryWorkspaceLoad,
+                        onSignOut = viewModel::signOut
+                    )
                     state.workspace is StudentWorkspaceResult.AssignmentInvalid -> AssignmentInvalidScreen(
                         state = state,
                         onRetry = viewModel::retryWorkspaceLoad,
@@ -384,6 +389,7 @@ private fun DashboardScreen(
             isCheckingStatus = state.isCheckingStatus,
             isConnectingSession = state.isConnectingSession,
             isConnectEnabled = state.isConnectEnabled,
+            isLanDirect = state.isLanDirect,
             onRefresh = onRefresh,
             onConnect = onConnect
         )
@@ -424,6 +430,7 @@ private fun CloudPcCard(
     isCheckingStatus: Boolean,
     isConnectingSession: Boolean = false,
     isConnectEnabled: Boolean,
+    isLanDirect: Boolean = false,
     onRefresh: () -> Unit,
     onConnect: () -> Unit
 ) {
@@ -471,6 +478,22 @@ private fun CloudPcCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF94A3B8)
                     )
+                    if (isLanDirect) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF0C2D48),
+                            border = BorderStroke(1.dp, Color(0xFF0284C7))
+                        ) {
+                            Text(
+                                text = stringResource(R.string.lan_direct_badge),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF38BDF8)
+                            )
+                        }
+                    }
                 }
 
                 // Status pill
@@ -664,6 +687,33 @@ private fun DockPlaceholderCard() {
 }
 
 @Composable
+private fun PoolBusyScreen(state: MobiDeskUiState, onRetry: () -> Unit, onSignOut: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
+            BrandLockup()
+            Spacer(Modifier.height(48.dp))
+            Text(stringResource(R.string.pool_busy_title), style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.error_pool_busy),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
+                Text(stringResource(R.string.try_again))
+            }
+            TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.sign_out))
+            }
+        }
+    }
+}
+
+@Composable
 private fun NoAssignmentScreen(state: MobiDeskUiState, onRetry: () -> Unit, onSignOut: () -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -745,6 +795,7 @@ private fun AccountNotProvisionedScreen(state: MobiDeskUiState, onSignOut: () ->
 
 @Composable
 private fun WorkspaceErrorScreen(state: MobiDeskUiState, onRetry: () -> Unit, onSignOut: () -> Unit) {
+    val isSessionEnded = state.errorMessage == null && state.infoMessage != null
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -752,16 +803,19 @@ private fun WorkspaceErrorScreen(state: MobiDeskUiState, onRetry: () -> Unit, on
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
             BrandLockup()
             Spacer(Modifier.height(42.dp))
-            Text("Workspace unavailable", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                if (isSessionEnded) "Session ended" else "Workspace unavailable",
+                style = MaterialTheme.typography.headlineMedium
+            )
             Spacer(Modifier.height(12.dp))
             Text(
-                state.errorMessage ?: stringResource(R.string.error_assign_02),
+                state.errorMessage ?: state.infoMessage ?: stringResource(R.string.error_assign_02),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(22.dp))
             Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp)) {
-                Text(stringResource(R.string.try_again))
+                Text(if (isSessionEnded) "Start new session" else stringResource(R.string.try_again))
             }
             TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.sign_out))

@@ -40,3 +40,10 @@ Thumbs.db
 .vscode/
 android-sdk/
 .android/
+
+# Windows desktop client build artifacts
+windows/_build_config.py
+windows/dist/
+windows/*.spec
+**/__pycache__/
+*.py[cod]

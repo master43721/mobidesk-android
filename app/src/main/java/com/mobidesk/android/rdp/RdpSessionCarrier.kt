@@ -18,7 +18,11 @@ object RdpSessionCarrier {
     data class SessionData(
         val grant: SessionGrant,
         val credentials: WindowsGuestCredentials,
-        val relayUrl: String
+        val relayUrl: String,
+        val vmId: String? = null,
+        val isLanDirect: Boolean = false,
+        val onSessionStarted: (() -> Unit)? = null,
+        val onSessionEnded: (() -> Unit)? = null
     )
 
     @Volatile
@@ -27,13 +31,25 @@ object RdpSessionCarrier {
     /**
      * Stages session parameters before launching [RdpSessionActivity].
      */
-    fun stageSession(grant: SessionGrant, credentials: WindowsGuestCredentials, relayUrl: String) {
+    fun stageSession(
+        grant: SessionGrant,
+        credentials: WindowsGuestCredentials,
+        relayUrl: String,
+        vmId: String? = null,
+        isLanDirect: Boolean = false,
+        onSessionStarted: (() -> Unit)? = null,
+        onSessionEnded: (() -> Unit)? = null
+    ) {
         synchronized(this) {
             pendingSession?.credentials?.clear()
             pendingSession = SessionData(
                 grant = grant,
                 credentials = credentials,
-                relayUrl = relayUrl
+                relayUrl = relayUrl,
+                vmId = vmId,
+                isLanDirect = isLanDirect,
+                onSessionStarted = onSessionStarted,
+                onSessionEnded = onSessionEnded
             )
         }
     }
